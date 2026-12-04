@@ -8,6 +8,11 @@ export function StateTargetsWorkbench({ config }: { config: StateTargetsConfig }
     computeStateTransition(config.initialHostState === 'Running' ? 'PowerOn' : 'ForceOff'),
   );
 
+  const isChassisOn = state.chassisState === 'On';
+  const isHostRunning = state.hostState === 'Running';
+  const isQuiesced = state.hostState === 'Quiesced';
+  const isSoftOff = state.activeTargets.includes('pldmSoftPowerOff.service');
+
   return (
     <div className="wb-stack">
       <div className="wb-toolbar">
@@ -42,6 +47,145 @@ export function StateTargetsWorkbench({ config }: { config: StateTargetsConfig }
             <span>模擬 Host Quiesce</span>
           </button>
         </div>
+      </div>
+
+      <div className="lab-mat">
+        <svg
+          viewBox="0 0 740 236"
+          className="lab-svg"
+          role="img"
+          aria-label="State Manager 三層狀態機與 systemd target 編排圖"
+        >
+          <defs>
+            <marker
+              id="state-arrow"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1f5ea8" />
+            </marker>
+          </defs>
+
+          {/* 3-Layer State Pods (Top Row) */}
+          <rect x="28" y="24" width="204" height="66" rx="10" fill="#e4f4ee" stroke="#167c5c" strokeWidth="2" />
+          <text x="130" y="47" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#24304a">
+            1. BMC State
+          </text>
+          <text x="130" y="65" textAnchor="middle" fontSize="12" fontWeight="800" fill="#167c5c">
+            Ready (常駐運作)
+          </text>
+
+          <rect
+            x="268"
+            y="24"
+            width="204"
+            height="66"
+            rx="10"
+            fill={isChassisOn ? '#e7f0fc' : '#f0ece4'}
+            stroke={isChassisOn ? '#1f5ea8' : '#b7a585'}
+            strokeWidth="2"
+          />
+          <text x="370" y="47" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#24304a">
+            2. Chassis PowerState
+          </text>
+          <text
+            x="370"
+            y="65"
+            textAnchor="middle"
+            fontSize="12"
+            fontWeight="800"
+            fill={isChassisOn ? '#1f5ea8' : '#55637d'}
+          >
+            {state.chassisState}
+          </text>
+
+          <rect
+            x="508"
+            y="24"
+            width="204"
+            height="66"
+            rx="10"
+            fill={isQuiesced ? '#fbeaea' : isHostRunning ? '#e4f4ee' : '#f0ece4'}
+            stroke={isQuiesced ? '#b23434' : isHostRunning ? '#167c5c' : '#b7a585'}
+            strokeWidth="2"
+          />
+          <text x="610" y="47" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#24304a">
+            3. CurrentHostState
+          </text>
+          <text
+            x="610"
+            y="65"
+            textAnchor="middle"
+            fontSize="12"
+            fontWeight="800"
+            fill={isQuiesced ? '#b23434' : isHostRunning ? '#167c5c' : '#55637d'}
+          >
+            {state.hostState}
+          </text>
+
+          <path d="M 232 57 L 262 57" stroke="#1f5ea8" strokeWidth="2" markerEnd="url(#state-arrow)" />
+          <path d="M 472 57 L 502 57" stroke="#1f5ea8" strokeWidth="2" markerEnd="url(#state-arrow)" />
+
+          {/* systemd Target Chain (Bottom Row) */}
+          <rect x="28" y="128" width="210" height="78" rx="10" fill="#24304a" stroke="#4d5f7d" strokeWidth="1.8" />
+          <text x="133" y="153" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#a8c3ea">
+            Chassis Target
+          </text>
+          <text x="133" y="175" textAnchor="middle" fontSize="10" fontWeight="700" fill="#fffdf8">
+            {isChassisOn ? 'obmc-chassis-poweron@0.target' : 'obmc-chassis-poweroff@0.target'}
+          </text>
+
+          <path d="M 238 167 L 274 167" stroke="#1f5ea8" strokeWidth="2.4" markerEnd="url(#state-arrow)" />
+          <circle cx="256" cy="167" r="4" fill="#1f5ea8" className="pulse-dot" />
+
+          <rect
+            x="280"
+            y="128"
+            width="206"
+            height="78"
+            rx="10"
+            fill={isQuiesced ? '#612222' : '#24304a'}
+            stroke={isQuiesced ? '#fca5a5' : '#4d5f7d'}
+            strokeWidth="1.8"
+          />
+          <text x="383" y="153" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#a8c3ea">
+            Host Target
+          </text>
+          <text x="383" y="175" textAnchor="middle" fontSize="10" fontWeight="700" fill="#fffdf8">
+            {isQuiesced
+              ? 'obmc-host-quiesce@0.target'
+              : isHostRunning
+                ? 'obmc-host-start@0.target'
+                : 'obmc-host-stop@0.target'}
+          </text>
+
+          <path d="M 486 167 L 522 167" stroke="#167c5c" strokeWidth="2.4" markerEnd="url(#state-arrow)" />
+
+          <rect
+            x="528"
+            y="128"
+            width="184"
+            height="78"
+            rx="10"
+            fill={isSoftOff ? '#1d5444' : isQuiesced ? '#612222' : '#2e3c54'}
+            stroke={isSoftOff ? '#4fd1a5' : '#4d5f7d'}
+            strokeWidth="1.8"
+          />
+          <text x="620" y="153" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#c6d3e6">
+            {isSoftOff ? 'Soft Power Off' : isQuiesced ? '保護措施' : '完成同步'}
+          </text>
+          <text x="620" y="175" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#fffdf8">
+            {isSoftOff
+              ? 'pldmSoftPowerOff.service'
+              : isQuiesced
+                ? 'reset-sensor-states'
+                : state.activeTargets[state.activeTargets.length - 1]?.slice(0, 26) ?? 'Done'}
+          </text>
+        </svg>
       </div>
 
       <div className="wb-grid-2">

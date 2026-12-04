@@ -29,6 +29,36 @@ describe('OpenBMC 101 App UI Interactions', () => {
     expect(screen.getAllByText(/PARTLABEL=rofs-b/).length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: /標記為已讀懂/ }));
-    expect(screen.getByText('1/7')).toBeInTheDocument();
+    expect(screen.getByText('1/28')).toBeInTheDocument();
+  });
+
+  it('navigates to Phase 2 lessons and interacts with upgraded lab-mat workbenches', () => {
+    render(<App />);
+
+    // 4.1 SensorPidWorkbench
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /4\.1 swampd PID/ }));
+    expect(screen.getByRole('img', { name: /Sensor 探索與 swampd PID 風扇調速電路圖/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /hwmon 讀取狀態/ }));
+    expect(screen.getAllByText(/Failsafe/).length).toBeGreaterThan(0);
+
+    // 5.2 StateTargetsWorkbench
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /5\.2 obmc-\*@.target/ }));
+    expect(screen.getByRole('img', { name: /State Manager 三層狀態機與 systemd target 編排圖/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /GracefulShutdown/ }));
+    expect(screen.getAllByText(/pldmSoftPowerOff\.service/).length).toBeGreaterThan(0);
+
+    // 6.2 ProtocolTraceWorkbench
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /6\.2 Redfish GET/ }));
+    expect(screen.getByRole('img', { name: /跨儲存庫協定封包傳遞時序圖/ })).toBeInTheDocument();
+
+    // 8.2 FirmwareUpdateWorkbench
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /8\.2 obmc-flash-/ }));
+    expect(screen.getByRole('img', { name: /雙映像韌體更新與 bootside 切換電路圖/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /推進更新步驟/ }));
+    expect(screen.getByText(/Uploaded \(25%\)/)).toBeInTheDocument();
   });
 });

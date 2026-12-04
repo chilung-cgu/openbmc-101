@@ -34,7 +34,7 @@ export function Sidebar({
         <div className="brand-sub">Upstream LF OpenBMC 互動實驗室</div>
         <div className="progress-summary">
           <span>
-            Phase 1 進度：{doneCount} / {totalCount} 課
+            學習進度：{doneCount} / {totalCount} 課
           </span>
           <div className="progress-track">
             <div

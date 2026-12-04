@@ -14,9 +14,10 @@ describe('OpenBMC 101 Curriculum & Upstream Integrity', () => {
     expect(CORE_REPO_LIST).toHaveLength(15);
   });
 
-  it('has 8 chapters total with 7 Phase 1 lessons and unique IDs', () => {
+  it('has 8 active chapters total with 28 lessons and unique IDs', () => {
     expect(CHAPTERS).toHaveLength(8);
-    expect(LESSONS).toHaveLength(7);
+    expect(CHAPTERS.every((c) => c.phase === 1)).toBe(true);
+    expect(LESSONS).toHaveLength(28);
     const ids = new Set(LESSONS.map((l) => l.id));
     expect(ids.size).toBe(LESSONS.length);
   });
