@@ -1,0 +1,135 @@
+import { CheckCircle2, Circle, Lock, Search, BookOpen } from 'lucide-react';
+import type { ChapterMeta, LessonSpec } from '../../types/curriculum';
+
+interface SidebarProps {
+  chapters: ChapterMeta[];
+  lessons: LessonSpec[];
+  activeLessonId: string;
+  completedIds: Set<string>;
+  searchQuery: string;
+  onSearchChange: (value: string) => void;
+  onSelectLesson: (lessonId: string) => void;
+}
+
+export function Sidebar({
+  chapters,
+  lessons,
+  activeLessonId,
+  completedIds,
+  searchQuery,
+  onSearchChange,
+  onSelectLesson,
+}: SidebarProps) {
+  const q = searchQuery.trim().toLowerCase();
+  const totalCount = lessons.length;
+  const doneCount = completedIds.size;
+
+  return (
+    <aside className="sidebar" aria-label="課程章節目錄">
+      <div className="sidebar-brand">
+        <div className="brand-title">
+          <BookOpen size={18} />
+          <span>OpenBMC 101</span>
+        </div>
+        <div className="brand-sub">Upstream LF OpenBMC 互動實驗室</div>
+        <div className="progress-summary">
+          <span>
+            Phase 1 進度：{doneCount} / {totalCount} 課
+          </span>
+          <div className="progress-track">
+            <div
+              className="progress-fill"
+              style={{ width: `${totalCount ? Math.round((doneCount / totalCount) * 100) : 0}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="sidebar-search">
+        <Search size={14} />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder="搜尋課程、repo 或介面..."
+          aria-label="搜尋課程"
+        />
+      </div>
+
+      <nav className="chapter-nav">
+        {chapters.map((chapter) => {
+          const chLessons = lessons
+            .filter((l) => l.chapterId === chapter.id)
+            .filter((l) => {
+              if (!q) return true;
+              return (
+                l.title.toLowerCase().includes(q) ||
+                l.subtitle.toLowerCase().includes(q) ||
+                l.crossRepoGraph.involvedRepoIds.some((r) => r.toLowerCase().includes(q))
+              );
+            });
+
+          if (chapter.phase === 1 && chLessons.length === 0 && q) {
+            return null;
+          }
+
+          if (chapter.phase === 2) {
+            const matchingPlanned = (chapter.plannedLessonTitles ?? []).filter((t) =>
+              !q ? true : t.toLowerCase().includes(q) || chapter.title.toLowerCase().includes(q),
+            );
+            if (q && matchingPlanned.length === 0) return null;
+
+            return (
+              <div key={chapter.id} className="chapter-group is-planned">
+                <div className="chapter-header">
+                  <span>{chapter.title}</span>
+                  <span className="phase-badge">Phase 2</span>
+                </div>
+                <div className="chapter-sub">{chapter.subtitle}</div>
+                <ul className="planned-list">
+                  {matchingPlanned.map((title) => (
+                    <li key={title}>
+                      <Lock size={12} />
+                      <span>{title}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          }
+
+          return (
+            <div key={chapter.id} className="chapter-group">
+              <div className="chapter-header">
+                <span>{chapter.title}</span>
+              </div>
+              <div className="chapter-sub">{chapter.subtitle}</div>
+              <ul className="lesson-list">
+                {chLessons.map((lesson) => {
+                  const isActive = lesson.id === activeLessonId;
+                  const isDone = completedIds.has(lesson.id);
+                  return (
+                    <li key={lesson.id}>
+                      <button
+                        type="button"
+                        className={`lesson-btn ${isActive ? 'is-active' : ''}`}
+                        onClick={() => onSelectLesson(lesson.id)}
+                      >
+                        {isDone ? (
+                          <CheckCircle2 size={15} className="icon-done" />
+                        ) : (
+                          <Circle size={15} className="icon-todo" />
+                        )}
+                        <span>{lesson.title}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })}
+      </nav>
+    </aside>
+  );
+}
