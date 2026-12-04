@@ -1,17 +1,59 @@
 import { useState } from 'react';
-import { Power, Cpu } from 'lucide-react';
+import { Power, Cpu, RotateCcw } from 'lucide-react';
 import type { StateTargetsConfig } from '../../types/curriculum';
-import { computeStateTransition, type StateTransitionResult } from '../../lib/simulators';
+import {
+  computeStateTransition,
+  simulateAcPowerRestore,
+  type PowerRestorePolicy,
+  type StateTransitionResult,
+} from '../../lib/simulators';
+
+function formatShortUnit(unit: string): string {
+  const map: Record<string, string> = {
+    'phosphor-set-host-transition-to-running@0.service': 'set-host-running@0',
+    'phosphor-set-chassis-transition-to-off@0.service': 'set-chassis-off@0',
+    'phosphor-reset-sensor-states@0.service': 'reset-sensor-states@0',
+    'phosphor-discover-system-state@0.service': 'discover-system-state@0',
+  };
+  return map[unit] ?? unit.replace(/\.service$|\.target$/, '');
+}
 
 export function StateTargetsWorkbench({ config }: { config: StateTargetsConfig }) {
-  const [state, setState] = useState<StateTransitionResult>(() =>
-    computeStateTransition(config.initialHostState === 'Running' ? 'PowerOn' : 'ForceOff'),
+  const [policy, setPolicy] = useState<PowerRestorePolicy>(config.initialPowerPolicy);
+  const [lastHostRunning, setLastHostRunning] = useState<boolean>(
+    config.initialHostState === 'Running',
   );
+  const [state, setState] = useState<StateTransitionResult>(() =>
+    computeStateTransition(
+      config.initialHostState === 'Running'
+        ? 'PowerOn'
+        : config.initialHostState === 'Quiesced'
+          ? 'HostQuiesce'
+          : 'ForceOff',
+    ),
+  );
+
+  const runAction = (action: 'PowerOn' | 'GracefulShutdown' | 'ForceOff' | 'HostQuiesce') => {
+    const next = computeStateTransition(action);
+    setState(next);
+    if (action === 'PowerOn') {
+      setLastHostRunning(true);
+    } else if (action === 'GracefulShutdown' || action === 'ForceOff') {
+      setLastHostRunning(false);
+    }
+  };
+
+  const runApr = () => {
+    const next = simulateAcPowerRestore(policy, lastHostRunning);
+    setState(next);
+    setLastHostRunning(next.hostState === 'Running');
+  };
 
   const isChassisOn = state.chassisState === 'On';
   const isHostRunning = state.hostState === 'Running';
   const isQuiesced = state.hostState === 'Quiesced';
   const isSoftOff = state.activeTargets.includes('pldmSoftPowerOff.service');
+  const lastTarget = state.activeTargets[state.activeTargets.length - 1] ?? 'Done';
 
   return (
     <div className="wb-stack">
@@ -20,7 +62,7 @@ export function StateTargetsWorkbench({ config }: { config: StateTargetsConfig }
           <button
             type="button"
             className="wb-action-btn"
-            onClick={() => setState(computeStateTransition('PowerOn'))}
+            onClick={() => runAction('PowerOn')}
           >
             <Power size={14} />
             <span>On (開機)</span>
@@ -28,23 +70,40 @@ export function StateTargetsWorkbench({ config }: { config: StateTargetsConfig }
           <button
             type="button"
             className="wb-action-btn"
-            onClick={() => setState(computeStateTransition('GracefulShutdown'))}
+            onClick={() => runAction('GracefulShutdown')}
           >
             <span>GracefulShutdown</span>
           </button>
           <button
             type="button"
             className="wb-action-btn is-danger"
-            onClick={() => setState(computeStateTransition('ForceOff'))}
+            onClick={() => runAction('ForceOff')}
           >
             <span>ForceOff</span>
           </button>
           <button
             type="button"
             className="wb-action-btn"
-            onClick={() => setState(computeStateTransition('HostQuiesce'))}
+            onClick={() => runAction('HostQuiesce')}
           >
             <span>模擬 Host Quiesce</span>
+          </button>
+        </div>
+
+        <div className="wb-chip-group">
+          {(['AlwaysOn', 'AlwaysOff', 'Restore'] as const).map((pol) => (
+            <button
+              key={pol}
+              type="button"
+              className={`wb-toggle ${policy === pol ? 'is-active' : ''}`}
+              onClick={() => setPolicy(pol)}
+            >
+              Policy: {pol}
+            </button>
+          ))}
+          <button type="button" className="wb-action-btn" onClick={runApr}>
+            <RotateCcw size={14} />
+            <span>模擬 AC 斷電恢復 (APR)</span>
           </button>
         </div>
       </div>
@@ -176,14 +235,14 @@ export function StateTargetsWorkbench({ config }: { config: StateTargetsConfig }
             strokeWidth="1.8"
           />
           <text x="620" y="153" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#c6d3e6">
-            {isSoftOff ? 'Soft Power Off' : isQuiesced ? '保護措施' : '完成同步'}
+            {isSoftOff ? 'Soft Power Off' : isQuiesced ? '保護措施' : '終點節點'}
           </text>
-          <text x="620" y="175" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#fffdf8">
+          <text x="620" y="175" textAnchor="middle" fontSize="9.8" fontWeight="700" fill="#fffdf8">
             {isSoftOff
               ? 'pldmSoftPowerOff.service'
               : isQuiesced
-                ? 'reset-sensor-states'
-                : state.activeTargets[state.activeTargets.length - 1]?.slice(0, 26) ?? 'Done'}
+                ? 'reset-sensor-states@0'
+                : formatShortUnit(lastTarget)}
           </text>
         </svg>
       </div>
@@ -192,7 +251,7 @@ export function StateTargetsWorkbench({ config }: { config: StateTargetsConfig }
         <div className="wb-card">
           <div className="wb-card-title">
             <Cpu size={16} />
-            <span>State Manager 三層狀態</span>
+            <span>State Manager 三層狀態（Policy = {policy}）</span>
           </div>
           <div className="wb-kv-list">
             <div className="wb-kv">

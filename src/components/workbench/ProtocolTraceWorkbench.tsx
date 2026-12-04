@@ -1,15 +1,54 @@
 import { useState } from 'react';
 import { ArrowRight, Play, RotateCcw } from 'lucide-react';
 import type { ProtocolTraceConfig } from '../../types/curriculum';
+import { estimateTextWidth } from '../../lib/graphLayout';
+
+function fitBoxLabel(text: string, fontSize: number, maxWidth: number): string[] {
+  if (estimateTextWidth(text, fontSize) <= maxWidth) {
+    return [text];
+  }
+  // Try clean 2-line split near midpoint
+  const mid = Math.floor(text.length / 2);
+  let splitIdx = -1;
+  let bestDist = Infinity;
+  for (let i = 2; i < text.length - 2; i++) {
+    const ch = text[i];
+    if (ch === '/' || ch === ' ' || ch === '-' || ch === '.') {
+      const dist = Math.abs(i - mid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        splitIdx = ch === '/' || ch === '-' ? i + 1 : i;
+      }
+    }
+  }
+  const rawA = splitIdx > 0 ? text.slice(0, splitIdx).trim() : text.slice(0, mid).trim();
+  const rawB = splitIdx > 0 ? text.slice(splitIdx).trim() : text.slice(mid).trim();
+
+  const clampLine = (line: string) => {
+    if (estimateTextWidth(line, fontSize) <= maxWidth) return line;
+    let acc = '';
+    for (const ch of line) {
+      if (estimateTextWidth(`${acc}${ch}…`, fontSize) > maxWidth) {
+        return `${acc}…`;
+      }
+      acc += ch;
+    }
+    return acc;
+  };
+
+  return [clampLine(rawA), clampLine(rawB)];
+}
 
 export function ProtocolTraceWorkbench({ config }: { config: ProtocolTraceConfig }) {
   const [stepIndex, setStepIndex] = useState(0);
   const currentHop = config.hops[stepIndex] ?? config.hops[0];
 
   const hopCount = Math.max(1, config.hops.length);
-  const boxWidth = Math.min(148, Math.floor((680 - (hopCount - 1) * 26) / hopCount));
-  const totalWidth = hopCount * boxWidth + (hopCount - 1) * 26;
-  const startX = Math.max(20, Math.floor((740 - totalWidth) / 2));
+  const svgWidth = Math.max(740, hopCount * 172 + 44);
+  const gap = 26;
+  const boxWidth = Math.min(164, Math.floor((svgWidth - 44 - (hopCount - 1) * gap) / hopCount));
+  const totalWidth = hopCount * boxWidth + (hopCount - 1) * gap;
+  const startX = Math.max(20, Math.floor((svgWidth - totalWidth) / 2));
 
   return (
     <div className="wb-stack">
@@ -43,8 +82,9 @@ export function ProtocolTraceWorkbench({ config }: { config: ProtocolTraceConfig
 
       <div className="lab-mat">
         <svg
-          viewBox="0 0 740 186"
+          viewBox={`0 0 ${svgWidth} 198`}
           className="lab-svg"
+          style={{ minWidth: `${Math.min(svgWidth, 720)}px` }}
           role="img"
           aria-label="跨儲存庫協定封包傳遞時序圖"
         >
@@ -63,16 +103,26 @@ export function ProtocolTraceWorkbench({ config }: { config: ProtocolTraceConfig
           </defs>
 
           {/* Bus Backbone */}
-          <line x1="32" y1="142" x2="708" y2="142" stroke="#d5c6ab" strokeWidth="3" strokeLinecap="round" />
-          <text x="370" y="166" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#55637d">
+          <line
+            x1="32"
+            y1="152"
+            x2={svgWidth - 32}
+            y2="152"
+            stroke="#d5c6ab"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <text x={svgWidth / 2} y="176" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#55637d">
             協定傳輸匯流排：{currentHop?.protocol ?? 'D-Bus / MCTP'}
           </text>
 
           {config.hops.map((hop, idx) => {
-            const x = startX + idx * (boxWidth + 26);
+            const x = startX + idx * (boxWidth + gap);
             const cx = x + boxWidth / 2;
             const isActive = idx === stepIndex;
             const isVisited = idx < stepIndex;
+            const actorLines = fitBoxLabel(hop.actorLabel, 10.5, boxWidth - 16);
+            const protoLines = fitBoxLabel(hop.protocol, 8.8, boxWidth - 16);
 
             return (
               <g key={hop.id} onClick={() => setStepIndex(idx)} style={{ cursor: 'pointer' }}>
@@ -80,61 +130,112 @@ export function ProtocolTraceWorkbench({ config }: { config: ProtocolTraceConfig
                   <>
                     <line
                       x1={x + boxWidth}
-                      y1="66"
-                      x2={x + boxWidth + 22}
-                      y2="66"
+                      y1="70"
+                      x2={x + boxWidth + gap - 4}
+                      y2="70"
                       stroke={isVisited || isActive ? '#1f5ea8' : '#c7b8a1'}
                       strokeWidth="2.2"
                       markerEnd="url(#proto-arrow)"
                     />
                     {isActive && (
-                      <circle cx={x + boxWidth + 11} cy="66" r="4" fill="#167c5c" className="pulse-dot" />
+                      <circle cx={x + boxWidth + gap / 2} cy="70" r="4" fill="#167c5c" className="pulse-dot" />
                     )}
                   </>
                 )}
 
-                {/* Vertical drop to bus */}
                 <line
                   x1={cx}
-                  y1="102"
+                  y1="114"
                   x2={cx}
-                  y2="142"
+                  y2="152"
                   stroke={isActive ? '#1f5ea8' : '#d5c6ab'}
                   strokeWidth={isActive ? 2.2 : 1.3}
                   strokeDasharray={isActive ? undefined : '3 3'}
                 />
-                {isActive && <circle cx={cx} cy="142" r="5" fill="#1f5ea8" className="pulse-dot" />}
+                {isActive && <circle cx={cx} cy="152" r="5" fill="#1f5ea8" className="pulse-dot" />}
 
                 <rect
                   x={x}
-                  y="28"
+                  y="24"
                   width={boxWidth}
-                  height="74"
+                  height="90"
                   rx="10"
                   fill={isActive ? '#24304a' : isVisited ? '#e4f4ee' : '#fffdf8'}
                   stroke={isActive ? '#1f5ea8' : isVisited ? '#167c5c' : '#c7b8a1'}
                   strokeWidth={isActive ? 2.4 : 1.5}
                 />
-                <text
-                  x={cx}
-                  y="56"
-                  textAnchor="middle"
-                  fontSize="10.5"
-                  fontWeight="700"
-                  fill={isActive ? '#fffdf8' : '#24304a'}
-                >
-                  {hop.actorLabel.length > 16 ? `${hop.actorLabel.slice(0, 15)}…` : hop.actorLabel}
-                </text>
-                <text
-                  x={cx}
-                  y="78"
-                  textAnchor="middle"
-                  fontSize="9"
-                  fontWeight="700"
-                  fill={isActive ? '#8ce9b5' : isVisited ? '#167c5c' : '#55637d'}
-                >
-                  {hop.protocol.length > 18 ? `${hop.protocol.slice(0, 17)}…` : hop.protocol}
-                </text>
+
+                {actorLines.length === 1 ? (
+                  <text
+                    x={cx}
+                    y="54"
+                    textAnchor="middle"
+                    fontSize="10.5"
+                    fontWeight="700"
+                    fill={isActive ? '#fffdf8' : '#24304a'}
+                  >
+                    {actorLines[0]}
+                  </text>
+                ) : (
+                  <>
+                    <text
+                      x={cx}
+                      y="46"
+                      textAnchor="middle"
+                      fontSize="10"
+                      fontWeight="700"
+                      fill={isActive ? '#fffdf8' : '#24304a'}
+                    >
+                      {actorLines[0]}
+                    </text>
+                    <text
+                      x={cx}
+                      y="60"
+                      textAnchor="middle"
+                      fontSize="10"
+                      fontWeight="700"
+                      fill={isActive ? '#fffdf8' : '#24304a'}
+                    >
+                      {actorLines[1]}
+                    </text>
+                  </>
+                )}
+
+                {protoLines.length === 1 ? (
+                  <text
+                    x={cx}
+                    y="88"
+                    textAnchor="middle"
+                    fontSize="8.8"
+                    fontWeight="700"
+                    fill={isActive ? '#8ce9b5' : isVisited ? '#167c5c' : '#55637d'}
+                  >
+                    {protoLines[0]}
+                  </text>
+                ) : (
+                  <>
+                    <text
+                      x={cx}
+                      y="82"
+                      textAnchor="middle"
+                      fontSize="8.5"
+                      fontWeight="700"
+                      fill={isActive ? '#8ce9b5' : isVisited ? '#167c5c' : '#55637d'}
+                    >
+                      {protoLines[0]}
+                    </text>
+                    <text
+                      x={cx}
+                      y="95"
+                      textAnchor="middle"
+                      fontSize="8.5"
+                      fontWeight="700"
+                      fill={isActive ? '#8ce9b5' : isVisited ? '#167c5c' : '#55637d'}
+                    >
+                      {protoLines[1]}
+                    </text>
+                  </>
+                )}
               </g>
             );
           })}

@@ -119,13 +119,13 @@ export const CH4_LESSONS: LessonSpec[] = [
     experiments: [
       {
         title: '模擬感測鏈路中斷觸發 Failsafe',
-        actionHint: '在工作台關閉「FRU EEPROM 已讀取」模擬感測器組態遺失',
-        observe: '觀察溫度讀值失效後，PWM 如何立刻跳升至高轉速保護模式（Failsafe）避免系統過熱。',
+        actionHint: '在工作台關閉「FRU EEPROM 在位」模擬感測器組態遺失',
+        observe: '觀察溫度讀值失效後，PWM 如何立刻跳升至 100% Failsafe 保護模式避免系統過熱。',
       },
       {
-        title: '使用組態選項控制離線 Failsafe 行為',
-        actionHint: '參考下方 annotatedSnippet 中的 offline-failsafe 選項說明',
-        observe: '了解編譯期 PACKAGECONFIG 如何決定感測器離線或關機時是否強制維持 failsafe PWM。',
+        title: '切換 Control.Mode.Manual 手動接管風扇',
+        actionHint: '開啟「Control.Mode.Manual」切換鈕並調整手動 PWM 覆寫滑桿',
+        observe: '確認切入 Manual=true 後 PWM 鎖定於手動目標，測試後切回 false 才會恢復自動 PID 與 Failsafe 保護。',
       },
     ],
     callout: {

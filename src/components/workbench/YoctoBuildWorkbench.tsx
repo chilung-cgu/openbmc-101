@@ -325,28 +325,31 @@ export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
             </text>
 
             {/* User Space Ports (Right) */}
-            <path d="M 470 96 L 522 96" stroke="#1f5ea8" strokeWidth="2.2" markerEnd="url(#kern-arrow)" />
-            <path d="M 470 172 L 522 172" stroke="#1f5ea8" strokeWidth="2.2" markerEnd="url(#kern-arrow)" />
+            <path d="M 470 96 L 502 96" stroke="#1f5ea8" strokeWidth="2.2" markerEnd="url(#kern-arrow)" />
+            <path d="M 470 172 L 502 172" stroke="#1f5ea8" strokeWidth="2.2" markerEnd="url(#kern-arrow)" />
 
-            <rect x="528" y="42" width="188" height="86" rx="10" fill="#fffdf8" stroke="#1f5ea8" strokeWidth="1.6" />
-            <text x="622" y="64" textAnchor="middle" fontSize="11" fontWeight="700" fill="#1f5ea8">
+            <rect x="508" y="34" width="212" height="94" rx="10" fill="#fffdf8" stroke="#1f5ea8" strokeWidth="1.6" />
+            <text x="614" y="55" textAnchor="middle" fontSize="11" fontWeight="700" fill="#1f5ea8">
               hwmon sysfs 檔案
             </text>
-            <text x="622" y="83" textAnchor="middle" fontSize="9.5" fill="#24304a">
-              /sys/class/hwmon/hwmon0/temp1_input
+            <text x="614" y="73" textAnchor="middle" fontSize="9.2" fill="#24304a">
+              /sys/class/hwmon/hwmon0/
             </text>
-            <text x="622" y="106" textAnchor="middle" fontSize="13" fontWeight="800" fill={dtsTempEnabled ? '#167c5c' : '#b23434'}>
+            <text x="614" y="87" textAnchor="middle" fontSize="9.2" fontWeight="700" fill="#24304a">
+              temp1_input
+            </text>
+            <text x="614" y="112" textAnchor="middle" fontSize="12.5" fontWeight="800" fill={dtsTempEnabled ? '#167c5c' : '#b23434'}>
               {dtsTempEnabled ? `${millideg} (讀值正常)` : 'ENOENT 找不到檔案'}
             </text>
 
-            <rect x="528" y="142" width="188" height="78" rx="10" fill="#fffdf8" stroke="#1f5ea8" strokeWidth="1.6" />
-            <text x="622" y="166" textAnchor="middle" fontSize="11" fontWeight="700" fill="#1f5ea8">
+            <rect x="508" y="142" width="212" height="80" rx="10" fill="#fffdf8" stroke="#1f5ea8" strokeWidth="1.6" />
+            <text x="614" y="166" textAnchor="middle" fontSize="11" fontWeight="700" fill="#1f5ea8">
               User Space Socket
             </text>
-            <text x="622" y="185" textAnchor="middle" fontSize="9.5" fill="#24304a">
+            <text x="614" y="185" textAnchor="middle" fontSize="9.3" fill="#24304a">
               socket(AF_MCTP, SOCK_DGRAM)
             </text>
-            <text x="622" y="205" textAnchor="middle" fontSize="10.5" fontWeight="700" fill={mctpKernelEnabled ? '#167c5c' : '#b23434'}>
+            <text x="614" y="206" textAnchor="middle" fontSize="10.5" fontWeight="700" fill={mctpKernelEnabled ? '#167c5c' : '#b23434'}>
               {mctpKernelEnabled ? 'pldmd 可直接收發' : 'EAFNOSUPPORT 失敗'}
             </text>
           </svg>

@@ -184,15 +184,33 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
             width="164"
             height="56"
             rx="7"
-            fill={state.activeSide === 'a' ? '#1d5444' : '#2e3c54'}
-            stroke={state.activeSide === 'a' ? '#4fd1a5' : '#4d5f7d'}
+            fill={
+              state.activeSide === 'a'
+                ? '#1d5444'
+                : state.standbySide === 'a' && isFlashed
+                  ? '#23446b'
+                  : '#2e3c54'
+            }
+            stroke={
+              state.activeSide === 'a'
+                ? '#4fd1a5'
+                : state.standbySide === 'a' && isFlashed
+                  ? '#7ba6d9'
+                  : '#4d5f7d'
+            }
             strokeWidth="1.8"
           />
           <text x="550" y="80" fontSize="11" fontWeight="700" fill="#fffdf8">
             rofs-a {state.activeSide === 'a' ? '(Active)' : '(Standby)'}
           </text>
           <text x="550" y="98" fontSize="9.2" fill="#c6d3e6">
-            {state.activeSide === 'a' ? '目前運行分區' : isFlashed ? '已寫入新映像' : '備用分區'}
+            {state.activeSide === 'a'
+              ? isRebooted
+                ? '新版本已啟用'
+                : '目前運行分區'
+              : isFlashed
+                ? 'obmc-flash 寫入完成'
+                : '待寫入目標'}
           </text>
 
           <rect
@@ -201,15 +219,33 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
             width="164"
             height="56"
             rx="7"
-            fill={state.activeSide === 'b' ? '#1d5444' : isFlashed ? '#23446b' : '#2e3c54'}
-            stroke={state.activeSide === 'b' ? '#4fd1a5' : isFlashed ? '#7ba6d9' : '#4d5f7d'}
+            fill={
+              state.activeSide === 'b'
+                ? '#1d5444'
+                : state.standbySide === 'b' && isFlashed
+                  ? '#23446b'
+                  : '#2e3c54'
+            }
+            stroke={
+              state.activeSide === 'b'
+                ? '#4fd1a5'
+                : state.standbySide === 'b' && isFlashed
+                  ? '#7ba6d9'
+                  : '#4d5f7d'
+            }
             strokeWidth="1.8"
           />
           <text x="550" y="148" fontSize="11" fontWeight="700" fill="#fffdf8">
             rofs-b {state.activeSide === 'b' ? '(Active)' : '(Standby)'}
           </text>
           <text x="550" y="166" fontSize="9.2" fill="#c6d3e6">
-            {state.activeSide === 'b' ? '新版本已啟用' : isFlashed ? 'obmc-flash 寫入完成' : '待寫入目標'}
+            {state.activeSide === 'b'
+              ? isRebooted
+                ? '新版本已啟用'
+                : '目前運行分區'
+              : isFlashed
+                ? 'obmc-flash 寫入完成'
+                : '待寫入目標'}
           </text>
 
           {/* 5. u-boot-env bootside */}

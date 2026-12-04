@@ -7,6 +7,8 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
   const [tempC, setTempC] = useState(config.defaultTempC);
   const [fruPresent, setFruPresent] = useState(config.fruPresent);
   const [sensorFunctional, setSensorFunctional] = useState(true);
+  const [manualMode, setManualMode] = useState(false);
+  const [manualPwm, setManualPwm] = useState(50);
 
   const sensorOk = fruPresent && sensorFunctional;
   const pid = computePidAndThreshold(
@@ -17,6 +19,11 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
     sensorOk,
   );
 
+  const effectivePwm = manualMode ? manualPwm : pid.pwmPercent;
+  const effectiveRpm = manualMode
+    ? Math.round(1800 + (effectivePwm / 100) * 10200)
+    : pid.rpm;
+
   const stateColor =
     pid.thresholdState === 'Failsafe' || pid.thresholdState === 'CriticalHigh'
       ? '#b23434'
@@ -26,7 +33,9 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
 
   const tempBarWidth = Math.round(((Math.min(95, Math.max(20, tempC)) - 20) / 75) * 116);
   const spinDuration =
-    pid.pwmPercent > 0 ? `${(2.2 - (pid.pwmPercent / 100) * 1.85).toFixed(2)}s` : '0s';
+    effectivePwm > 0 ? `${(2.2 - (effectivePwm / 100) * 1.85).toFixed(2)}s` : '0s';
+
+  const manualWarning = manualMode && (pid.thresholdState === 'CriticalHigh' || !sensorOk);
 
   return (
     <div className="wb-stack">
@@ -46,20 +55,41 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
           >
             hwmon 讀取狀態：{sensorFunctional ? 'Functional' : 'ENXIO 失敗'}
           </button>
+          <button
+            type="button"
+            className={`wb-toggle ${manualMode ? 'is-active' : ''}`}
+            onClick={() => setManualMode((v) => !v)}
+          >
+            Control.Mode.Manual：{manualMode ? 'true (手動接管)' : 'false (Auto PID)'}
+          </button>
         </div>
 
-        <label className="wb-slider-label">
-          <span>
-            進氣溫度：{tempC} °C（目標 {config.targetTempC} °C）
-          </span>
-          <input
-            type="range"
-            min={20}
-            max={95}
-            value={tempC}
-            onChange={(e) => setTempC(Number(e.target.value))}
-          />
-        </label>
+        <div className="wb-chip-group">
+          <label className="wb-slider-label">
+            <span>
+              進氣溫度：{tempC} °C（目標 {config.targetTempC} °C）
+            </span>
+            <input
+              type="range"
+              min={20}
+              max={95}
+              value={tempC}
+              onChange={(e) => setTempC(Number(e.target.value))}
+            />
+          </label>
+          {manualMode && (
+            <label className="wb-slider-label">
+              <span>手動 PWM 覆寫：{manualPwm}%</span>
+              <input
+                type="range"
+                min={20}
+                max={100}
+                value={manualPwm}
+                onChange={(e) => setManualPwm(Number(e.target.value))}
+              />
+            </label>
+          )}
+        </div>
       </div>
 
       <div className="lab-mat">
@@ -186,8 +216,8 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
             width="164"
             height="92"
             rx="10"
-            fill="#24304a"
-            stroke={pid.thresholdState === 'Failsafe' ? '#fca5a5' : '#4d5f7d'}
+            fill={manualMode ? '#3b2b18' : '#24304a'}
+            stroke={manualMode ? '#f0b65a' : pid.thresholdState === 'Failsafe' ? '#fca5a5' : '#4d5f7d'}
             strokeWidth="2"
           />
           <text x="490" y="159" textAnchor="middle" fontSize="12" fontWeight="700" fill="#fffdf8">
@@ -196,11 +226,22 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
           <text x="490" y="176" textAnchor="middle" fontSize="9.2" fill="#a8c3ea">
             State.FanCtrl · zone0
           </text>
-          <text x="490" y="196" textAnchor="middle" fontSize="13" fontWeight="800" fill="#8ce9b5">
-            {pid.pwmPercent}% PWM
+          <text
+            x="490"
+            y="196"
+            textAnchor="middle"
+            fontSize="13"
+            fontWeight="800"
+            fill={manualMode ? '#f7c97e' : '#8ce9b5'}
+          >
+            {effectivePwm}% PWM
           </text>
           <text x="490" y="214" textAnchor="middle" fontSize="9" fill="#f6eddd">
-            {pid.thresholdState === 'Failsafe' ? 'Failsafe 100% 保護' : `Error = ${pid.errorC} °C`}
+            {manualMode
+              ? 'Manual Override (手動)'
+              : pid.thresholdState === 'Failsafe'
+                ? 'Failsafe 100% 保護'
+                : `Error = ${pid.errorC} °C`}
           </text>
 
           {/* Link 4 -> 5 */}
@@ -216,7 +257,7 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
             className="fan-rotor"
             style={{
               animationDuration: spinDuration,
-              animationPlayState: pid.pwmPercent > 0 ? 'running' : 'paused',
+              animationPlayState: effectivePwm > 0 ? 'running' : 'paused',
             }}
           >
             <path d="M 666 120 C 660 95, 675 86, 678 106 Z" fill="#4fd1a5" />
@@ -226,13 +267,21 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
             <circle cx="666" cy="120" r="6" fill="#fffdf8" />
           </g>
           <text x="666" y="182" textAnchor="middle" fontSize="12.5" fontWeight="800" fill="#8ce9b5">
-            {pid.rpm} RPM
+            {effectiveRpm} RPM
           </text>
           <text x="666" y="202" textAnchor="middle" fontSize="9" fill="#c6d3e6">
             hwmon1/pwm1
           </text>
         </svg>
       </div>
+
+      {manualWarning && (
+        <div className="wb-status-banner is-warn">
+          <span>
+            注意：目前處於 Manual=true 手動接管模式，即使溫度過高或感測器失效，PID 與 Failsafe 自動保護也不會主動拉升 PWM！
+          </span>
+        </div>
+      )}
 
       <div className="wb-grid-3">
         <div className="wb-card">
@@ -252,10 +301,16 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
             <Activity size={16} />
             <span>swampd PID 輸出</span>
           </div>
-          <div className="metric-big">{pid.pwmPercent}% PWM</div>
+          <div className="metric-big">{effectivePwm}% PWM</div>
           <div className="wb-kv">
             <span>模式</span>
-            <code>{pid.thresholdState === 'Failsafe' ? 'Failsafe (100%)' : 'PID Closed-Loop'}</code>
+            <code>
+              {manualMode
+                ? 'Manual Override (Control.Mode.Manual=true)'
+                : pid.thresholdState === 'Failsafe'
+                  ? 'Failsafe (100%)'
+                  : 'PID Closed-Loop'}
+            </code>
           </div>
         </div>
 
@@ -264,7 +319,7 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
             <Fan size={16} />
             <span>風扇轉速回饋</span>
           </div>
-          <div className="metric-big">{pid.rpm} RPM</div>
+          <div className="metric-big">{effectiveRpm} RPM</div>
           <div className="wb-kv">
             <span>sysfs 節點</span>
             <code>/sys/class/hwmon/hwmon1/pwm1</code>

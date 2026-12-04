@@ -2,49 +2,18 @@ import { useState } from 'react';
 import { ExternalLink, Network } from 'lucide-react';
 import type { CoreRepoId, CrossRepoEdge } from '../../types/curriculum';
 import { CORE_REPOS } from '../../data/repos';
+import { computeCrossRepoLayout } from '../../lib/graphLayout';
 
 interface Props {
   involvedRepoIds: CoreRepoId[];
   edges: CrossRepoEdge[];
 }
 
-const LAYER_ORDER: Record<string, number> = {
-  bsp: 0,
-  dbus: 1,
-  daemons: 2,
-  interfaces: 3,
-};
-
 export function CrossRepoGraph({ involvedRepoIds, edges }: Props) {
   const [selectedRepoId, setSelectedRepoId] = useState<CoreRepoId>(involvedRepoIds[0] ?? 'openbmc');
+  const [selectedEdgeIdx, setSelectedEdgeIdx] = useState<number | null>(null);
 
-  // Arrange involved repos cleanly by architectural layer in an SVG canvas
-  const grouped = new Map<number, CoreRepoId[]>();
-  for (const id of involvedRepoIds) {
-    const meta = CORE_REPOS[id];
-    const row = LAYER_ORDER[meta.layer] ?? 2;
-    const list = grouped.get(row) ?? [];
-    list.push(id);
-    grouped.set(row, list);
-  }
-
-  const width = 760;
-  const nodeW = 190;
-  const nodeH = 54;
-  const positions = new Map<CoreRepoId, { x: number; y: number }>();
-
-  const rows = Array.from(grouped.keys()).sort((a, b) => b - a); // top = interfaces, bottom = bsp
-  rows.forEach((rowKey, rowIdx) => {
-    const items = grouped.get(rowKey) ?? [];
-    const totalW = items.length * nodeW + Math.max(0, items.length - 1) * 24;
-    const startX = Math.max(20, (width - totalW) / 2);
-    const y = 26 + rowIdx * 96;
-    items.forEach((id, idx) => {
-      positions.set(id, { x: startX + idx * (nodeW + 24), y });
-    });
-  });
-
-  const height = Math.max(260, rows.length * 96 + 44);
+  const layout = computeCrossRepoLayout(involvedRepoIds, edges);
   const selectedRepo = CORE_REPOS[selectedRepoId] ?? CORE_REPOS[involvedRepoIds[0]];
 
   return (
@@ -52,12 +21,12 @@ export function CrossRepoGraph({ involvedRepoIds, edges }: Props) {
       <div className="wb-card">
         <div className="wb-card-title">
           <Network size={16} />
-          <span>本單元跨 Repo 互動拓撲（點擊節點查看詳情）</span>
+          <span>本單元跨 Repo 互動拓撲（點擊節點或連線查看詳情）</span>
         </div>
 
         <div className="svg-scroll-wrap">
           <svg
-            viewBox={`0 0 ${width} ${height}`}
+            viewBox={`0 0 ${layout.width} ${layout.height}`}
             className="cross-repo-svg"
             role="img"
             aria-label="OpenBMC 跨儲存庫互動圖"
@@ -70,111 +39,185 @@ export function CrossRepoGraph({ involvedRepoIds, edges }: Props) {
                 refY="5"
                 markerWidth="6"
                 markerHeight="6"
-                orient="auto-start-reverse"
+                orient="auto"
               >
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="#1f5ea8" />
               </marker>
+              <marker
+                id="arrow-head-muted"
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto"
+              >
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b9ab2" />
+              </marker>
             </defs>
 
-            {edges.map((edge, idx) => {
-              const p1 = positions.get(edge.from);
-              const p2 = positions.get(edge.to);
-              if (!p1 || !p2) return null;
-              const x1 = p1.x + nodeW / 2;
-              const y1 = p1.y + nodeH / 2;
-              const x2 = p2.x + nodeW / 2;
-              const y2 = p2.y + nodeH / 2;
-              const dx = x2 - x1;
-              const dy = y2 - y1;
-              const len = Math.hypot(dx, dy) || 1;
-              const sx = x1 + (dx / len) * 28;
-              const sy = y1 + (dy / len) * 26;
-              const ex = x2 - (dx / len) * 32;
-              const ey = y2 - (dy / len) * 28;
-              const mx = (sx + ex) / 2;
-              const my = (sy + ey) / 2;
-              const isHighlighted =
-                edge.from === selectedRepoId || edge.to === selectedRepoId;
+            {/* Layer 1: Edge Curves */}
+            <g className="graph-edges">
+              {layout.edges.map((el) => {
+                const isHighlighted =
+                  selectedEdgeIdx === el.index ||
+                  el.edge.from === selectedRepoId ||
+                  el.edge.to === selectedRepoId;
 
-              return (
-                <g key={`${edge.from}-${edge.to}-${idx}`}>
-                  <line
-                    x1={sx}
-                    y1={sy}
-                    x2={ex}
-                    y2={ey}
-                    stroke={isHighlighted ? '#1f5ea8' : '#9aa8bf'}
+                return (
+                  <path
+                    key={`edge-${el.index}`}
+                    d={el.pathD}
+                    fill="none"
+                    stroke={isHighlighted ? '#1f5ea8' : '#8b9ab2'}
                     strokeWidth={isHighlighted ? 2.4 : 1.5}
-                    markerEnd="url(#arrow-head)"
+                    markerEnd={isHighlighted ? 'url(#arrow-head)' : 'url(#arrow-head-muted)'}
                   />
-                  <rect
-                    x={mx - 52}
-                    y={my - 10}
-                    width={104}
-                    height={20}
-                    rx={6}
-                    fill="#fffdf8"
-                    stroke={isHighlighted ? '#1f5ea8' : '#d8ccb8'}
-                  />
-                  <text
-                    x={mx}
-                    y={my + 4}
-                    textAnchor="middle"
-                    fontSize="10"
-                    fontWeight={isHighlighted ? 700 : 500}
-                    fill="#24304a"
-                  >
-                    {edge.protocol}
-                  </text>
-                </g>
-              );
-            })}
+                );
+              })}
+            </g>
 
-            {involvedRepoIds.map((id) => {
-              const pos = positions.get(id);
-              const meta = CORE_REPOS[id];
-              if (!pos) return null;
-              const selected = id === selectedRepoId;
+            {/* Layer 2: Repo Nodes */}
+            <g className="graph-nodes">
+              {layout.nodes.map((node) => {
+                const selected = node.id === selectedRepoId;
+                const cx = node.x + node.w / 2;
 
-              return (
-                <g
-                  key={id}
-                  className="svg-node-group"
-                  onClick={() => setSelectedRepoId(id)}
-                  style={{ cursor: 'pointer' }}
-                >
-                  <rect
-                    x={pos.x}
-                    y={pos.y}
-                    width={nodeW}
-                    height={nodeH}
-                    rx={10}
-                    fill={selected ? '#e7f0fc' : '#fffdf8'}
-                    stroke={selected ? '#1f5ea8' : '#c9bba3'}
-                    strokeWidth={selected ? 2.4 : 1.4}
-                  />
-                  <text
-                    x={pos.x + nodeW / 2}
-                    y={pos.y + 22}
-                    textAnchor="middle"
-                    fontSize="12"
-                    fontWeight={700}
-                    fill="#1a2438"
+                return (
+                  <g
+                    key={node.id}
+                    className="svg-node-group"
+                    onClick={() => {
+                      setSelectedRepoId(node.id);
+                      setSelectedEdgeIdx(null);
+                    }}
+                    style={{ cursor: 'pointer' }}
                   >
-                    {meta.name}
-                  </text>
-                  <text
-                    x={pos.x + nodeW / 2}
-                    y={pos.y + 40}
-                    textAnchor="middle"
-                    fontSize="10"
-                    fill="#52607a"
+                    <rect
+                      x={node.x}
+                      y={node.y}
+                      width={node.w}
+                      height={node.h}
+                      rx={11}
+                      fill={selected ? '#e7f0fc' : '#fffdf8'}
+                      stroke={selected ? '#1f5ea8' : '#c9bba3'}
+                      strokeWidth={selected ? 2.4 : 1.5}
+                    />
+                    {node.prefix && (
+                      <text
+                        x={cx}
+                        y={node.y + 18}
+                        textAnchor="middle"
+                        fontSize="9.5"
+                        fontWeight={600}
+                        fill="#55637d"
+                      >
+                        {node.prefix}
+                      </text>
+                    )}
+                    <text
+                      x={cx}
+                      y={node.y + (node.prefix ? 36 : 29)}
+                      textAnchor="middle"
+                      fontSize="11.5"
+                      fontWeight={700}
+                      fill="#1a2438"
+                    >
+                      {node.basename}
+                    </text>
+                    <text
+                      x={cx}
+                      y={node.y + 56}
+                      textAnchor="middle"
+                      fontSize="9.5"
+                      fill="#52607a"
+                    >
+                      {node.meta.layerLabel}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
+
+            {/* Layer 3: Protocol Pills (Always rendered above lines and nodes) */}
+            <g className="graph-labels">
+              {layout.edges.map((el) => {
+                const isHighlighted =
+                  selectedEdgeIdx === el.index ||
+                  el.edge.from === selectedRepoId ||
+                  el.edge.to === selectedRepoId;
+                const pillCx = el.pillX + el.pillW / 2;
+                const pillCy = el.pillY + el.pillH / 2;
+
+                return (
+                  <g
+                    key={`pill-${el.index}`}
+                    onClick={() => {
+                      setSelectedEdgeIdx(el.index);
+                      setSelectedRepoId(el.edge.from);
+                    }}
+                    style={{ cursor: 'pointer' }}
                   >
-                    {meta.layerLabel}
-                  </text>
-                </g>
-              );
-            })}
+                    {el.displaced && (
+                      <line
+                        x1={el.anchorX}
+                        y1={el.anchorY}
+                        x2={pillCx}
+                        y2={pillCy}
+                        stroke="#c5b89e"
+                        strokeWidth="1"
+                        strokeDasharray="2 2"
+                      />
+                    )}
+                    <rect
+                      x={el.pillX}
+                      y={el.pillY}
+                      width={el.pillW}
+                      height={el.pillH}
+                      rx={7}
+                      fill={isHighlighted ? '#eef5ff' : '#fffdf8'}
+                      stroke={isHighlighted ? '#1f5ea8' : '#d5c7af'}
+                      strokeWidth={isHighlighted ? 1.7 : 1.1}
+                    />
+                    {el.lines.length === 1 ? (
+                      <text
+                        x={pillCx}
+                        y={pillCy + 3.5}
+                        textAnchor="middle"
+                        fontSize="10"
+                        fontWeight={isHighlighted ? 700 : 600}
+                        fill="#24304a"
+                      >
+                        {el.lines[0]}
+                      </text>
+                    ) : (
+                      <>
+                        <text
+                          x={pillCx}
+                          y={el.pillY + 13}
+                          textAnchor="middle"
+                          fontSize="9.5"
+                          fontWeight={isHighlighted ? 700 : 600}
+                          fill="#24304a"
+                        >
+                          {el.lines[0]}
+                        </text>
+                        <text
+                          x={pillCx}
+                          y={el.pillY + 25}
+                          textAnchor="middle"
+                          fontSize="9.5"
+                          fontWeight={isHighlighted ? 700 : 600}
+                          fill="#24304a"
+                        >
+                          {el.lines[1]}
+                        </text>
+                      </>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
           </svg>
         </div>
       </div>
@@ -232,8 +275,17 @@ export function CrossRepoGraph({ involvedRepoIds, edges }: Props) {
               <li
                 key={`${edge.from}-${edge.to}-${idx}`}
                 className={
-                  edge.from === selectedRepoId || edge.to === selectedRepoId ? 'is-focused' : ''
+                  selectedEdgeIdx === idx ||
+                  edge.from === selectedRepoId ||
+                  edge.to === selectedRepoId
+                    ? 'is-focused'
+                    : ''
                 }
+                onClick={() => {
+                  setSelectedEdgeIdx(idx);
+                  setSelectedRepoId(edge.from);
+                }}
+                style={{ cursor: 'pointer' }}
               >
                 <div className="edge-head">
                   <code>{edge.from}</code> → <code>{edge.to}</code>

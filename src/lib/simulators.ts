@@ -177,11 +177,45 @@ export function computePidAndThreshold(
   };
 }
 
+export type PowerRestorePolicy = 'AlwaysOn' | 'AlwaysOff' | 'Restore';
+
 export interface StateTransitionResult {
   hostState: 'Off' | 'TransitioningToRunning' | 'Running' | 'TransitioningToOff' | 'Quiesced';
   chassisState: 'Off' | 'On';
   activeTargets: string[];
   description: string;
+}
+
+export function simulateAcPowerRestore(
+  policy: PowerRestorePolicy,
+  lastHostRunning: boolean,
+): StateTransitionResult {
+  const discoverSvc = 'phosphor-discover-system-state@0.service';
+  if (policy === 'AlwaysOn') {
+    const base = computeStateTransition('PowerOn');
+    return {
+      ...base,
+      activeTargets: [discoverSvc, ...base.activeTargets],
+      description: 'AC 復電後 PowerRestorePolicy=AlwaysOn：phosphor-discover-system-state 自動拉起 Host 開機。',
+    };
+  }
+  if (policy === 'Restore' && lastHostRunning) {
+    const base = computeStateTransition('PowerOn');
+    return {
+      ...base,
+      activeTargets: [discoverSvc, ...base.activeTargets],
+      description: 'AC 復電後 PowerRestorePolicy=Restore（斷電前 Host 為 Running）：自動還原開機狀態。',
+    };
+  }
+  return {
+    hostState: 'Off',
+    chassisState: 'Off',
+    activeTargets: [discoverSvc],
+    description:
+      policy === 'AlwaysOff'
+        ? 'AC 復電後 PowerRestorePolicy=AlwaysOff：維持 Chassis 與 Host 關機，僅 BMC 就緒。'
+        : 'AC 復電後 PowerRestorePolicy=Restore（斷電前 Host 為 Off）：維持關機不自動啟動。',
+  };
 }
 
 export function computeStateTransition(

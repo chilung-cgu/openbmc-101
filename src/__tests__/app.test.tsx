@@ -61,4 +61,29 @@ describe('OpenBMC 101 App UI Interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: /推進更新步驟/ }));
     expect(screen.getByText(/Uploaded \(25%\)/)).toBeInTheDocument();
   });
+
+  it('verifies bug fixes: 3.2 EntityManager Probe, 4.2 Manual PID, and 5.3 Quiesced/APR', () => {
+    render(<App />);
+
+    // 3.2 EntityManager JSON Probe workbench (was previously mismatched to bmcweb crash)
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /3\.2 EntityManager JSON Probe/ }));
+    expect(screen.getByRole('img', { name: /EntityManager JSON Probe 動態組態視覺圖/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /FRU BOARD_PRODUCT_NAME/ }));
+    expect(screen.getAllByText(/NO MATCH/).length).toBeGreaterThan(0);
+
+    // 4.2 Control.Mode.Manual override
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /4\.2 Failsafe PWM/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Control\.Mode\.Manual/ }));
+    expect(screen.getByText(/Manual Override \(Control\.Mode\.Manual=true\)/)).toBeInTheDocument();
+
+    // 5.3 Quiesced initial state and APR AlwaysOn policy
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /5\.3 斷電恢復/ }));
+    expect(screen.getAllByText(/Quiesced/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /Policy: AlwaysOn/ }));
+    fireEvent.click(screen.getByRole('button', { name: /模擬 AC 斷電恢復/ }));
+    expect(screen.getAllByText(/Running/).length).toBeGreaterThan(0);
+  });
 });

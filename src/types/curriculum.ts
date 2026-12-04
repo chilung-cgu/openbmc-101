@@ -55,7 +55,7 @@ export interface YoctoBuildConfig {
 
 export interface DbusExplorerConfig {
   kind: 'dbus-explorer';
-  mode: 'microservices' | 'yaml-interfaces' | 'sdbusplus-codegen' | 'object-mapper';
+  mode: 'microservices' | 'yaml-interfaces' | 'sdbusplus-codegen' | 'object-mapper' | 'entity-probe';
   focusPath: string;
   focusInterface: string;
 }

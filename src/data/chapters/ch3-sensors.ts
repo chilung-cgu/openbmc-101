@@ -19,7 +19,7 @@ export const CH3_LESSONS: LessonSpec[] = [
     experiments: [
       {
         title: '切換 FRU EEPROM 在位狀態',
-        actionHint: '在工作台切換「FRU EEPROM 已讀取」開關',
+        actionHint: '在工作台切換「FRU EEPROM 在位：Present / Removed」開關',
         observe: '觀察 EntityManager 與 dbus-sensors 之間的組態鏈路如何隨 FRU 存在與否而啟用或停用。',
       },
       {
@@ -118,13 +118,13 @@ export const CH3_LESSONS: LessonSpec[] = [
     experiments: [
       {
         title: '觀察 EntityManager 發布的組態路徑',
-        actionHint: '在工作台檢視 /xyz/openbmc_project/inventory/system 下的組態樹',
-        observe: '確認 EntityManager 同時暴露 Inventory.Item 與 Configuration.* 兩類介面供不同層服務使用。',
+        actionHint: '在工作台切換「FRU BOARD_PRODUCT_NAME」與「GPIO Presence」條件',
+        observe: '確認只有兩個 Probe 條件同時成立時，/xyz/openbmc_project/inventory/system/board/Baseboard 才會展開並驅動 dbus-sensors。',
       },
       {
         title: '比較靜態寫死與 Probe 動態比對的差異',
-        actionHint: '切換左側 D-Bus 服務節點檢視介面屬性',
-        observe: '了解為何同一份 JSON 藍圖只在 Probe 條件（如 PART_NUMBER 或 BOARD_PRODUCT_NAME）命中時才生效。',
+        actionHint: '將 BOARD_PRODUCT_NAME 切為 Unknown_Board 並觀察右側 D-Bus 物件樹',
+        observe: '了解為何同一份 JSON 藍圖只在 Probe 條件命中時才把 Exposes 裡的感測器與風扇組態發布到 D-Bus。',
       },
     ],
     callout: {
@@ -134,7 +134,7 @@ export const CH3_LESSONS: LessonSpec[] = [
     },
     workbench: {
       kind: 'dbus-explorer',
-      mode: 'microservices',
+      mode: 'entity-probe',
       focusPath: '/xyz/openbmc_project/inventory/system',
       focusInterface: 'xyz.openbmc_project.Configuration.*',
     },
@@ -221,7 +221,7 @@ export const CH3_LESSONS: LessonSpec[] = [
     experiments: [
       {
         title: '切換感測鏈路前段（FRU 在位）',
-        actionHint: '先關閉「FRU EEPROM 已讀取」，再重新開啟',
+        actionHint: '先關閉「FRU EEPROM 在位」，再重新開啟',
         observe: '觀察 dbus-sensors 如何在沒有 EntityManager 組態時保持靜默，直到組態發布才開始輪詢 hwmon。',
       },
       {

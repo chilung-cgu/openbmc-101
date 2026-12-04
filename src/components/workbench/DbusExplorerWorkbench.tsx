@@ -25,6 +25,177 @@ export function DbusExplorerWorkbench({ config }: { config: DbusExplorerConfig }
   const [psuSensorOnline, setPsuSensorOnline] = useState(true);
   const [mapperQueryResult, setMapperQueryResult] = useState<string | null>(null);
 
+  // entity-probe mode
+  const [fruProductName, setFruProductName] = useState<'Baseboard_RevA' | 'Unknown_Board'>('Baseboard_RevA');
+  const [gpioPresent, setGpioPresent] = useState(true);
+
+  if (config.mode === 'entity-probe') {
+    const probeMatched = fruProductName === 'Baseboard_RevA' && gpioPresent;
+    const probeJson = `{\n  "Exposes": [\n    { "Name": "Inlet_Temp", "Type": "TMP75", "Bus": 2, "Address": "0x48" },\n    { "Name": "Zone_0", "Type": "Pid.Zone", "MinThermalOutput": 30 }\n  ],\n  "Name": "Baseboard",\n  "Probe": [\n    "xyz.openbmc_project.FruDevice({'BOARD_PRODUCT_NAME': 'Baseboard_RevA'})",\n    "AND",\n    "xyz.openbmc_project.Inventory.Source.GpioPresence({'Present': true})"\n  ]\n}`;
+    const dbusTree = probeMatched
+      ? `/xyz/openbmc_project/inventory/system/board/Baseboard\n ├─ xyz.openbmc_project.Inventory.Item.Board\n ├─ xyz.openbmc_project.Configuration.TMP75 (Inlet_Temp)\n └─ xyz.openbmc_project.Configuration.Pid.Zone (Zone_0)`
+      : `/xyz/openbmc_project/inventory/system\n └─ (Probe 條件未命中：BOARD_PRODUCT_NAME="${fruProductName}", Present=${gpioPresent})`;
+
+    return (
+      <div className="wb-stack">
+        <div className="wb-toolbar">
+          <div className="wb-chip-group">
+            <button
+              type="button"
+              className={`wb-toggle ${fruProductName === 'Baseboard_RevA' ? 'is-active' : ''}`}
+              onClick={() =>
+                setFruProductName((p) => (p === 'Baseboard_RevA' ? 'Unknown_Board' : 'Baseboard_RevA'))
+              }
+            >
+              FRU BOARD_PRODUCT_NAME: {fruProductName}
+            </button>
+            <button
+              type="button"
+              className={`wb-toggle ${gpioPresent ? 'is-active' : ''}`}
+              onClick={() => setGpioPresent((v) => !v)}
+            >
+              GPIO Presence: {gpioPresent ? 'Present (true)' : 'Absent (false)'}
+            </button>
+          </div>
+        </div>
+
+        <div className="lab-mat">
+          <svg viewBox="0 0 740 220" className="lab-svg" role="img" aria-label="EntityManager JSON Probe 動態組態視覺圖">
+            <defs>
+              <marker id="em-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#1f5ea8" />
+              </marker>
+            </defs>
+
+            <rect
+              x="22"
+              y="32"
+              width="178"
+              height="66"
+              rx="10"
+              fill={fruProductName === 'Baseboard_RevA' ? '#e4f4ee' : '#fcf0df'}
+              stroke={fruProductName === 'Baseboard_RevA' ? '#167c5c' : '#9e5a0c'}
+              strokeWidth="1.8"
+            />
+            <text x="111" y="57" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#24304a">
+              FruDevice (D-Bus)
+            </text>
+            <text x="111" y="77" textAnchor="middle" fontSize="9.8" fill="#55637d">
+              BOARD_PRODUCT_NAME={fruProductName}
+            </text>
+
+            <rect
+              x="22"
+              y="120"
+              width="178"
+              height="66"
+              rx="10"
+              fill={gpioPresent ? '#e4f4ee' : '#fbeaea'}
+              stroke={gpioPresent ? '#167c5c' : '#b23434'}
+              strokeWidth="1.8"
+            />
+            <text x="111" y="145" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#24304a">
+              gpio-presence
+            </text>
+            <text x="111" y="165" textAnchor="middle" fontSize="9.8" fill="#55637d">
+              Present = {gpioPresent ? 'true' : 'false'}
+            </text>
+
+            <path d="M 200 65 L 258 96" stroke="#1f5ea8" strokeWidth="2" markerEnd="url(#em-arrow)" />
+            <path d="M 200 153 L 258 124" stroke="#1f5ea8" strokeWidth="2" markerEnd="url(#em-arrow)" />
+
+            <rect
+              x="264"
+              y="46"
+              width="208"
+              height="128"
+              rx="12"
+              fill={probeMatched ? '#24304a' : '#4a2b32'}
+              stroke={probeMatched ? '#4fd1a5' : '#fca5a5'}
+              strokeWidth="2"
+            />
+            <text x="368" y="76" textAnchor="middle" fontSize="12" fontWeight="700" fill="#fffdf8">
+              EntityManager Probe
+            </text>
+            <text x="368" y="99" textAnchor="middle" fontSize="9.8" fill="#a8c3ea">
+              比對 JSON Probe 規則
+            </text>
+            <text x="368" y="128" textAnchor="middle" fontSize="12" fontWeight="800" fill={probeMatched ? '#8ce9b5' : '#fca5a5'}>
+              {probeMatched ? 'MATCH → 展開 Exposes' : 'NO MATCH → 不發布'}
+            </text>
+            <text x="368" y="150" textAnchor="middle" fontSize="9" fill="#c6d3e6">
+              /inventory/system/board/Baseboard
+            </text>
+
+            <path
+              d="M 472 90 L 522 72"
+              stroke={probeMatched ? '#167c5c' : '#c7b8a1'}
+              strokeWidth="2.2"
+              strokeDasharray={probeMatched ? undefined : '4 3'}
+              markerEnd="url(#em-arrow)"
+            />
+            <path
+              d="M 472 130 L 522 148"
+              stroke={probeMatched ? '#167c5c' : '#c7b8a1'}
+              strokeWidth="2.2"
+              strokeDasharray={probeMatched ? undefined : '4 3'}
+              markerEnd="url(#em-arrow)"
+            />
+
+            <rect
+              x="528"
+              y="34"
+              width="190"
+              height="64"
+              rx="10"
+              fill={probeMatched ? '#e4f4ee' : '#f0ece4'}
+              stroke={probeMatched ? '#167c5c' : '#b7a585'}
+              strokeWidth="1.8"
+            />
+            <text x="623" y="60" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#24304a">
+              dbus-sensors
+            </text>
+            <text x="623" y="79" textAnchor="middle" fontSize="9.5" fill={probeMatched ? '#167c5c' : '#55637d'}>
+              {probeMatched ? '建立 Inlet_Temp (TMP75)' : '等待 Configuration.TMP75'}
+            </text>
+
+            <rect
+              x="528"
+              y="120"
+              width="190"
+              height="64"
+              rx="10"
+              fill={probeMatched ? '#e4f4ee' : '#f0ece4'}
+              stroke={probeMatched ? '#167c5c' : '#b7a585'}
+              strokeWidth="1.8"
+            />
+            <text x="623" y="146" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#24304a">
+              swampd (pid-ctrl)
+            </text>
+            <text x="623" y="165" textAnchor="middle" fontSize="9.5" fill={probeMatched ? '#167c5c' : '#55637d'}>
+              {probeMatched ? '套用 Zone_0 PID 設定' : '等待 Configuration.Pid'}
+            </text>
+          </svg>
+        </div>
+
+        <div className="wb-grid-2">
+          <div className="wb-card">
+            <div className="wb-card-title">
+              <span>JSON 設定檔 Probe 與 Exposes</span>
+            </div>
+            <pre className="wb-code-block">{probeJson}</pre>
+          </div>
+          <div className="wb-card">
+            <div className="wb-card-title">
+              <span>D-Bus /inventory/system 動態物件樹</span>
+            </div>
+            <pre className="wb-code-block">{dbusTree}</pre>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (config.mode === 'microservices') {
     const simulateCrash = () => {
       setBmcwebRunning(false);

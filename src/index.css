@@ -539,14 +539,18 @@ pre {
 .wb-card-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 0.45rem;
   font-size: 0.88rem;
   font-weight: 700;
   margin-bottom: 0.65rem;
 }
 
-.wb-card-title > span:first-child {
+.wb-card-title > svg {
+  flex-shrink: 0;
+}
+
+.wb-card-title > span:first-of-type {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -705,6 +709,7 @@ pre {
 }
 
 .repo-ext-link {
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
