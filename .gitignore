@@ -2,5 +2,6 @@ node_modules/
 dist/
 dist-single/
 .vite/
+*.tsbuildinfo
 *.log
 .DS_Store
