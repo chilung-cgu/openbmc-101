@@ -88,7 +88,7 @@ export function createInitialVirtualBmcState(
       ki: 0.35,
       kd: 0.8,
       targetTempC,
-      loadWatts: 180,
+      loadWatts: 60,
     },
     warningHighC,
     criticalHighC,

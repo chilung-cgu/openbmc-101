@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Sliders,
   Network,
   Terminal,
+  Bug,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -10,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { CHAPTERS, LESSONS } from '../../data/curriculum';
+import { DEBUG_MISSIONS, getMissionByChapterId } from '../../data/missions';
 import { VirtualBmcProvider } from '../../context/VirtualBmcContext';
 import { executeBmcShellCommand } from '../../lib/bmcShell';
 import { Sidebar } from './Sidebar';
@@ -18,13 +20,15 @@ import { WorkbenchHost } from '../workbench/WorkbenchHost';
 import { VirtualBmcShell } from '../shell/VirtualBmcShell';
 import { CrossRepoGraph } from '../diagrams/CrossRepoGraph';
 import { UpstreamRefPanel } from '../upstream/UpstreamRefPanel';
+import { DebugMissionPanel } from '../missions/DebugMissionPanel';
 
-type StageTab = 'workbench' | 'graph' | 'upstream';
+type StageTab = 'workbench' | 'graph' | 'upstream' | 'mission';
 
 export function AppShell() {
   const [activeLessonId, setActiveLessonId] = useState<string>(LESSONS[0].id);
   const [activeTab, setActiveTab] = useState<StageTab>('workbench');
   const [completedIds, setCompletedIds] = useState<Set<string>>(() => new Set());
+  const [solvedMissionIds, setSolvedMissionIds] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [shellExpanded, setShellExpanded] = useState(true);
@@ -46,12 +50,22 @@ export function AppShell() {
   );
   const lesson = LESSONS[activeIndex] ?? LESSONS[0];
   const chapter = CHAPTERS.find((c) => c.id === lesson.chapterId);
+  const chapterMission = getMissionByChapterId(lesson.chapterId);
 
   const selectLesson = (id: string) => {
     setActiveLessonId(id);
     setActiveTab('workbench');
     setDrawerOpen(false);
   };
+
+  const markMissionSolved = useCallback((missionId: string) => {
+    setSolvedMissionIds((prev) => {
+      if (prev.has(missionId)) return prev;
+      const next = new Set(prev);
+      next.add(missionId);
+      return next;
+    });
+  }, []);
 
   const toggleComplete = () => {
     setCompletedIds((prev) => {
@@ -86,6 +100,9 @@ export function AppShell() {
               {completedIds.size}/{LESSONS.length}
             </span>
           </button>
+          <span className="mission-counter-pill" aria-label="故障除錯關卡進度">
+            除錯關卡 {solvedMissionIds.size}/{DEBUG_MISSIONS.length}
+          </span>
         </div>
 
         <div className="top-nav-right">
@@ -131,6 +148,7 @@ export function AppShell() {
               lessons={LESSONS}
               activeLessonId={lesson.id}
               completedIds={completedIds}
+              solvedMissionIds={solvedMissionIds}
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
               onSelectLesson={selectLesson}
@@ -184,6 +202,16 @@ export function AppShell() {
                   <Terminal size={15} />
                   <span>上游 Recipe 與實機指令</span>
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'mission'}
+                  className={`stage-tab ${activeTab === 'mission' ? 'is-active' : ''}`}
+                  onClick={() => setActiveTab('mission')}
+                >
+                  <Bug size={15} />
+                  <span>故障除錯關卡</span>
+                </button>
               </div>
 
               <div className="stage-body">
@@ -212,6 +240,14 @@ export function AppShell() {
                   />
                 )}
                 {activeTab === 'upstream' && <UpstreamRefPanel key={lesson.id} lesson={lesson} />}
+                {activeTab === 'mission' && chapterMission && (
+                  <DebugMissionPanel
+                    key={chapterMission.id}
+                    mission={chapterMission}
+                    isSolved={solvedMissionIds.has(chapterMission.id)}
+                    onMissionSolved={markMissionSolved}
+                  />
+                )}
               </div>
             </section>
 

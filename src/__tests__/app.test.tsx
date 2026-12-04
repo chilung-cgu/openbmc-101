@@ -105,4 +105,35 @@ describe('OpenBMC 101 App UI Interactions', () => {
     expect(screen.getByText(/Manual Override \(Control\.Mode\.Manual=true\)/)).toBeInTheDocument();
     expect(screen.getAllByText(/\[State Synced\]/).length).toBeGreaterThan(0);
   });
+
+  it('renders async React Flow + ELK cross-repo graph, PID oscilloscope controls, and completes Ch1 Debug Mission', async () => {
+    render(<App />);
+
+    // 1. React Flow + ELK graph in 跨 Repo 互動圖 tab
+    fireEvent.click(screen.getByRole('tab', { name: /跨 Repo 互動圖/ }));
+    expect((await screen.findAllByText('openbmc')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('linux')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /重置視角/ })).toBeInTheDocument();
+
+    // 2. PID oscilloscope controls in Lesson 4.1
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /4\.1 swampd PID/ }));
+    expect(screen.getByRole('img', { name: /即時 PID 溫度與風扇 PWM 波形示波器/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /注入 \+40W 熱負載突波/ }));
+    expect(screen.getByRole('button', { name: /已注入 \+40W 熱負載 \(100W\)/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /單步推進 \(\+1s\)/ }));
+
+    // 3. Ch1 Debug Mission tab solve flow
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /1\.1 Yocto Layer/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /故障除錯關卡/ }));
+    expect(screen.getByText(/Ch1 實戰：降級備援映像與失聯的 hwmon 節點/)).toBeInTheDocument();
+    expect(screen.getByText('除錯關卡 0/8')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '切回 Side A' }));
+    fireEvent.click(screen.getByRole('button', { name: '綁定 lm75' }));
+
+    expect((await screen.findAllByText(/關卡修復通過/)).length).toBeGreaterThan(0);
+    expect(screen.getByText('除錯關卡 1/8')).toBeInTheDocument();
+  });
 });

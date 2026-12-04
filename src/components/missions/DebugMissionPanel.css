@@ -1,0 +1,301 @@
+.mission-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.mission-header-card {
+  background: #fffdf8;
+  border: 1px solid #ddd0b8;
+  border-radius: 14px;
+  padding: 1rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.mission-header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.mission-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.mission-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: #24304a;
+}
+
+.mission-subtitle {
+  margin: 0.2rem 0 0;
+  font-size: 0.84rem;
+  color: #55637d;
+}
+
+.mission-solved-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: #e4f4ee;
+  border: 1px solid #8fd1b8;
+  color: #167c5c;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.mission-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid #d5c7af;
+  background: #fffdf8;
+  color: #24304a;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mission-reset-btn:hover {
+  background: #f5ebd8;
+  border-color: #1f5ea8;
+}
+
+.mission-symptom-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid #e7b8b8;
+  background: #fbeaea;
+  color: #7d1f1f;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.mission-symptom-label {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.mission-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+@media (max-width: 900px) {
+  .mission-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mission-card {
+  background: #fffdf8;
+  border: 1px solid #ddd0b8;
+  border-radius: 14px;
+  padding: 0.95rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.mission-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #24304a;
+}
+
+.mission-criteria-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.mission-criterion-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.48rem 0.65rem;
+  border-radius: 9px;
+  border: 1px solid #e4d8c3;
+  background: #fbf6ec;
+  font-size: 0.82rem;
+  color: #24304a;
+}
+
+.mission-criterion-item.is-passed {
+  border-color: #9ad4be;
+  background: #e9f7f1;
+}
+
+.mission-criterion-left {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.mission-criterion-status {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.mission-criterion-status.is-passed {
+  background: #167c5c;
+  color: #fffdf8;
+}
+
+.mission-criterion-status.is-pending {
+  background: #efe4cf;
+  color: #55637d;
+}
+
+.mission-hint-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.36rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid #d5c7af;
+  background: #fcf0df;
+  color: #7c4505;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mission-hint-btn:hover:not(:disabled) {
+  background: #f8e3c5;
+  border-color: #9e5a0c;
+}
+
+.mission-hint-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.mission-hints-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.mission-hint-box {
+  padding: 0.55rem 0.72rem;
+  border-radius: 9px;
+  border: 1px solid #e8cfa8;
+  background: #fcf6ea;
+  font-size: 0.82rem;
+  color: #463218;
+  line-height: 1.5;
+}
+
+.mission-hint-step {
+  font-weight: 800;
+  color: #9e5a0c;
+  margin-right: 0.35rem;
+}
+
+.mission-postmortem-card {
+  background: #e9f7f1;
+  border: 1.5px solid #8fd1b8;
+  border-radius: 14px;
+  padding: 0.95rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.mission-postmortem-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  color: #167c5c;
+  font-weight: 800;
+  font-size: 0.92rem;
+}
+
+.mission-postmortem-body {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #1b4335;
+  line-height: 1.55;
+}
+
+.mission-quick-cmds {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.mission-quick-cmd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.34rem 0.68rem;
+  border-radius: 999px;
+  border: 1px solid #c7d7ee;
+  background: #eef5ff;
+  color: #1f5ea8;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mission-quick-cmd-chip:hover {
+  background: #dceafe;
+  border-color: #1f5ea8;
+}
+
+.mission-workbench-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mission-workbench-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.34rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid #d5c7af;
+  background: #fffdf8;
+  color: #24304a;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mission-workbench-toggle:hover {
+  background: #f5ebd8;
+}

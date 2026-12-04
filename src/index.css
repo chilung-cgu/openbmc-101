@@ -105,6 +105,18 @@ pre {
   font-size: 0.74rem;
 }
 
+.mission-counter-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.28rem 0.62rem;
+  border-radius: 999px;
+  border: 1px solid #bfd5f3;
+  background: var(--accent-blue-soft);
+  color: var(--accent-blue);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
 .lesson-counter {
   font-size: 0.8rem;
   font-weight: 700;
@@ -250,6 +262,19 @@ pre {
   border-radius: 999px;
   background: var(--bg-subtle);
   color: var(--ink-muted);
+}
+
+.sidebar-mission-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  font-size: 0.67rem;
+  font-weight: 700;
+  padding: 0.1rem 0.44rem;
+  border-radius: 999px;
+  background: var(--accent-green-soft);
+  color: var(--accent-green);
+  flex-shrink: 0;
 }
 
 .lesson-list,

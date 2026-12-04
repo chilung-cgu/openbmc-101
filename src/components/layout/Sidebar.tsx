@@ -1,11 +1,13 @@
-import { CheckCircle2, Circle, Lock, Search, BookOpen } from 'lucide-react';
+import { CheckCircle2, Circle, Lock, Search, BookOpen, ShieldCheck } from 'lucide-react';
 import type { ChapterMeta, LessonSpec } from '../../types/curriculum';
+import { getMissionByChapterId } from '../../data/missions';
 
 interface SidebarProps {
   chapters: ChapterMeta[];
   lessons: LessonSpec[];
   activeLessonId: string;
   completedIds: Set<string>;
+  solvedMissionIds?: Set<string>;
   searchQuery: string;
   onSearchChange: (value: string) => void;
   onSelectLesson: (lessonId: string) => void;
@@ -16,6 +18,7 @@ export function Sidebar({
   lessons,
   activeLessonId,
   completedIds,
+  solvedMissionIds,
   searchQuery,
   onSearchChange,
   onSelectLesson,
@@ -98,10 +101,19 @@ export function Sidebar({
             );
           }
 
+          const chapterMission = getMissionByChapterId(chapter.id);
+          const isMissionSolved = Boolean(chapterMission && solvedMissionIds?.has(chapterMission.id));
+
           return (
             <div key={chapter.id} className="chapter-group">
               <div className="chapter-header">
                 <span>{chapter.title}</span>
+                {isMissionSolved && (
+                  <span className="sidebar-mission-badge" title="本章除錯關卡已通關">
+                    <ShieldCheck size={12} />
+                    <span>除錯通關</span>
+                  </span>
+                )}
               </div>
               <div className="chapter-sub">{chapter.subtitle}</div>
               <ul className="lesson-list">
