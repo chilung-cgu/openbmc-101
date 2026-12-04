@@ -615,13 +615,50 @@ function handlePldmtool(args: string[], state: VirtualBmcState): ShellCommandRes
   return err('Usage: pldmtool base GetPLDMTypes -m <eid>');
 }
 
+const SERVICE_ALIASES: Record<string, string> = {
+  swampd: 'phosphor-pid-control.service',
+  'swampd.service': 'phosphor-pid-control.service',
+};
+
+export function resolveServiceUnitName(
+  input: string,
+  services: Record<string, ServiceStatus>,
+): string | null {
+  if (input in services) {
+    return input;
+  }
+
+  const lower = input.toLowerCase();
+  const alias = SERVICE_ALIASES[lower];
+  if (alias && alias in services) {
+    return alias;
+  }
+
+  const keys = Object.keys(services);
+  const exactCi = keys.find((k) => k.toLowerCase() === lower);
+  if (exactCi) {
+    return exactCi;
+  }
+
+  if (!lower.endsWith('.service')) {
+    const withSuffix = `${lower}.service`;
+    const suffixCi = keys.find((k) => k.toLowerCase() === withSuffix);
+    if (suffixCi) {
+      return suffixCi;
+    }
+  }
+
+  return null;
+}
+
 function handleSystemctl(args: string[], state: VirtualBmcState): ShellCommandResult {
   if (args.length !== 2) {
     return err('Usage: systemctl <status|start|restart|stop> <unit>');
   }
-  const [sub, unit] = args;
-  if (!(unit in state.services)) {
-    return err(`Unit ${unit} could not be found.`);
+  const [sub, rawUnit] = args;
+  const unit = resolveServiceUnitName(rawUnit, state.services);
+  if (!unit) {
+    return err(`Unit ${rawUnit} could not be found.`);
   }
   const currentStatus: ServiceStatus = state.services[unit];
   if (sub === 'status') {
@@ -671,7 +708,8 @@ function handleJournalctl(args: string[], state: VirtualBmcState): ShellCommandR
   if (args.length !== 2 || args[0] !== '-u') {
     return err('Usage: journalctl -u <unit>');
   }
-  const unit = args[1];
+  const rawUnit = args[1];
+  const unit = resolveServiceUnitName(rawUnit, state.services) ?? rawUnit;
   const lines: string[] = [];
 
   if (unit === 'xyz.openbmc_project.EntityManager.service') {

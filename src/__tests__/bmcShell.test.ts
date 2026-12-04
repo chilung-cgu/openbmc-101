@@ -66,6 +66,47 @@ describe('bmcShell command executor', () => {
     expect(restartRes.output[0]).toContain('Restarted');
   });
 
+  it('resolves lowercase dbus-sensors unit names and short service aliases in systemctl and journalctl', () => {
+    const base = createInitialVirtualBmcState(LESSONS[0], {
+      dtsTempEnabled: false,
+    });
+
+    const psuRestart = executeBmcShellCommand(
+      'systemctl restart xyz.openbmc_project.psusensor.service',
+      base,
+    );
+    expect(psuRestart.isError).toBeUndefined();
+    expect(psuRestart.actions).toContainEqual({
+      type: 'RESTART_SERVICE',
+      service: 'xyz.openbmc_project.PSUSensor.service',
+    });
+
+    const hwmonStatus = executeBmcShellCommand(
+      'systemctl status xyz.openbmc_project.hwmontempsensor.service',
+      base,
+    );
+    expect(hwmonStatus.isError).toBeUndefined();
+    expect(hwmonStatus.output[0]).toContain('xyz.openbmc_project.HwmonTempSensor.service');
+
+    const hwmonLog = executeBmcShellCommand(
+      'journalctl -u xyz.openbmc_project.hwmontempsensor.service',
+      base,
+    );
+    expect(hwmonLog.output.some((l) => l.includes('ENOENT'))).toBe(true);
+
+    const swampdStop = executeBmcShellCommand('systemctl stop swampd', base);
+    expect(swampdStop.isError).toBeUndefined();
+    expect(swampdStop.actions).toContainEqual({
+      type: 'SET_SERVICE_STATUS',
+      service: 'phosphor-pid-control.service',
+      status: 'inactive',
+    });
+
+    const pldmdStatus = executeBmcShellCommand('systemctl status pldmd', base);
+    expect(pldmdStatus.isError).toBeUndefined();
+    expect(pldmdStatus.output[0]).toContain('pldmd.service');
+  });
+
   it('handles fw_printenv, fw_setenv, and obmcutil bmcreboot with firmware commit', () => {
     const base = createInitialVirtualBmcState(LESSONS[0], {
       fwStage: 'Flashed',

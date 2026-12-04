@@ -10,6 +10,7 @@ import {
   simulateUbootBoot,
 } from '../lib/simulators';
 import { computeCrossRepoLayout, estimateTextWidth } from '../lib/graphLayout';
+import { computeElkCrossRepoLayout } from '../lib/elkGraphLayout';
 
 describe('OpenBMC 101 Curriculum & Upstream Integrity', () => {
   it('covers all 15 core OpenBMC repos in registry', () => {
@@ -180,6 +181,155 @@ describe('CrossRepoGraph Collision-Free Geometry Across All 28 Lessons', () => {
             rectsOverlap(pa, pb),
             `${lesson.id} pill ${ea.edge.protocol} overlaps ${eb.edge.protocol}`,
           ).toBe(false);
+        }
+      }
+    }
+  });
+});
+
+function wrapProtocolHopLabelForTest(text: string, fontSize: number, maxWidth: number): string[] {
+  if (estimateTextWidth(text, fontSize) <= maxWidth) {
+    return [text];
+  }
+  const mid = Math.floor(text.length / 2);
+  let splitIdx = -1;
+  let bestDist = Infinity;
+  for (let i = 2; i < text.length - 2; i++) {
+    const ch = text[i];
+    if (ch === '/' || ch === ' ' || ch === '-' || ch === '.') {
+      const dist = Math.abs(i - mid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        splitIdx = ch === '/' || ch === '-' ? i + 1 : i;
+      }
+    }
+  }
+  const rawA = splitIdx > 0 ? text.slice(0, splitIdx).trim() : text.slice(0, mid).trim();
+  const rawB = splitIdx > 0 ? text.slice(splitIdx).trim() : text.slice(mid).trim();
+  const clampLine = (line: string) => {
+    if (estimateTextWidth(line, fontSize) <= maxWidth) return line;
+    let acc = '';
+    for (const ch of line) {
+      if (estimateTextWidth(`${acc}${ch}…`, fontSize) > maxWidth) {
+        return `${acc}…`;
+      }
+      acc += ch;
+    }
+    return acc;
+  };
+  return [clampLine(rawA), clampLine(rawB)];
+}
+
+describe('ELK CrossRepoGraph Collision-Free Geometry Across All 28 Lessons', () => {
+  it('guarantees zero node/group/pill overlaps, strict layer containment, and bidirectional pill separation', async () => {
+    for (const lesson of LESSONS) {
+      const layout = await computeElkCrossRepoLayout(
+        lesson.crossRepoGraph.involvedRepoIds,
+        lesson.crossRepoGraph.edges,
+      );
+
+      const groupByLayer = new Map(layout.layerGroups.map((g) => [g.layer, g]));
+
+      // 1. Zero layer group overlaps
+      for (let i = 0; i < layout.layerGroups.length; i++) {
+        const ga = layout.layerGroups[i];
+        expect(ga.x, `${lesson.id} group ${ga.id} x`).toBeGreaterThanOrEqual(0);
+        expect(ga.y, `${lesson.id} group ${ga.id} y`).toBeGreaterThanOrEqual(0);
+        expect(ga.x + ga.w, `${lesson.id} group ${ga.id} right`).toBeLessThanOrEqual(layout.width);
+        expect(ga.y + ga.h, `${lesson.id} group ${ga.id} bottom`).toBeLessThanOrEqual(layout.height);
+        for (let j = i + 1; j < layout.layerGroups.length; j++) {
+          const gb = layout.layerGroups[j];
+          expect(rectsOverlap(ga, gb), `${lesson.id} groups ${ga.id} & ${gb.id} overlap`).toBe(false);
+        }
+      }
+
+      // 2. Zero repo-node overlaps, strict parent group containment, and basename fit
+      for (let i = 0; i < layout.nodes.length; i++) {
+        const a = layout.nodes[i];
+        const parentGroup = groupByLayer.get(a.layer);
+        expect(parentGroup, `${lesson.id} node ${a.id} has parent group`).toBeDefined();
+        if (parentGroup) {
+          expect(a.x, `${lesson.id} node ${a.id} inside group left`).toBeGreaterThanOrEqual(parentGroup.x);
+          expect(a.y, `${lesson.id} node ${a.id} inside group top`).toBeGreaterThanOrEqual(
+            parentGroup.y + parentGroup.headerH,
+          );
+          expect(a.x + a.w, `${lesson.id} node ${a.id} inside group right`).toBeLessThanOrEqual(
+            parentGroup.x + parentGroup.w,
+          );
+          expect(a.y + a.h, `${lesson.id} node ${a.id} inside group bottom`).toBeLessThanOrEqual(
+            parentGroup.y + parentGroup.h,
+          );
+        }
+
+        expect(
+          estimateTextWidth(a.basename, 12.5),
+          `${lesson.id} node ${a.id} basename fits`,
+        ).toBeLessThanOrEqual(a.w - 20);
+
+        for (let j = i + 1; j < layout.nodes.length; j++) {
+          const b = layout.nodes[j];
+          expect(rectsOverlap(a, b), `${lesson.id} nodes ${a.id} & ${b.id} overlap`).toBe(false);
+        }
+      }
+
+      // 3. Zero pill-to-node and pill-to-pill overlaps; bidirectional pills separated >= 20px
+      for (let i = 0; i < layout.edges.length; i++) {
+        const ea = layout.edges[i];
+        const pa = { x: ea.pillX, y: ea.pillY, w: ea.pillW, h: ea.pillH };
+        expect(pa.x, `${lesson.id} pill ${i} left`).toBeGreaterThanOrEqual(0);
+        expect(pa.y, `${lesson.id} pill ${i} top`).toBeGreaterThanOrEqual(0);
+        expect(pa.x + pa.w, `${lesson.id} pill ${i} right`).toBeLessThanOrEqual(layout.width);
+        expect(pa.y + pa.h, `${lesson.id} pill ${i} bottom`).toBeLessThanOrEqual(layout.height);
+
+        for (const node of layout.nodes) {
+          expect(
+            rectsOverlap(pa, node),
+            `${lesson.id} pill ${ea.edge.protocol} overlaps node ${node.id}`,
+          ).toBe(false);
+        }
+
+        for (let j = i + 1; j < layout.edges.length; j++) {
+          const eb = layout.edges[j];
+          const pb = { x: eb.pillX, y: eb.pillY, w: eb.pillW, h: eb.pillH };
+          expect(
+            rectsOverlap(pa, pb),
+            `${lesson.id} pill ${ea.edge.protocol} overlaps ${eb.edge.protocol}`,
+          ).toBe(false);
+
+          if (ea.pairKey === eb.pairKey) {
+            const dist = Math.hypot(
+              pa.x + pa.w / 2 - (pb.x + pb.w / 2),
+              pa.y + pa.h / 2 - (pb.y + pb.h / 2),
+            );
+            expect(
+              dist,
+              `${lesson.id} bidirectional pills ${ea.edge.protocol} & ${eb.edge.protocol} separated`,
+            ).toBeGreaterThanOrEqual(20);
+          }
+        }
+      }
+
+      // 4. Protocol-trace hop labels wrap cleanly within boxWidth - 16
+      if (lesson.workbench.kind === 'protocol-trace') {
+        const hopCount = Math.max(1, lesson.workbench.hops.length);
+        const svgWidth = Math.max(740, hopCount * 172 + 44);
+        const gap = 26;
+        const boxWidth = Math.min(164, Math.floor((svgWidth - 44 - (hopCount - 1) * gap) / hopCount));
+        const maxLabelW = boxWidth - 16;
+
+        for (const hop of lesson.workbench.hops) {
+          const actorLines = wrapProtocolHopLabelForTest(hop.actorLabel, 10.5, maxLabelW);
+          const protoLines = wrapProtocolHopLabelForTest(hop.protocol, 8.8, maxLabelW);
+          for (const line of actorLines) {
+            expect(estimateTextWidth(line, 10.5), `${lesson.id} hop ${hop.id} actor line`).toBeLessThanOrEqual(
+              maxLabelW + 0.01,
+            );
+          }
+          for (const line of protoLines) {
+            expect(estimateTextWidth(line, 8.8), `${lesson.id} hop ${hop.id} proto line`).toBeLessThanOrEqual(
+              maxLabelW + 0.01,
+            );
+          }
         }
       }
     }
