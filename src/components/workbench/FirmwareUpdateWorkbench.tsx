@@ -1,23 +1,21 @@
-import { useState } from 'react';
 import { UploadCloud, RotateCcw } from 'lucide-react';
 import type { FwUpdateConfig } from '../../types/curriculum';
-import { advanceFirmwareUpdate, type FirmwareStepState } from '../../lib/simulators';
+import { useVirtualBmc } from '../../context/VirtualBmcContext';
 
 export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) {
-  const [applyTime, setApplyTime] = useState<'Immediate' | 'OnReset'>(config.defaultApplyTime);
-  const [state, setState] = useState<FirmwareStepState>({
-    stage: 'Idle',
-    activeSide: config.initialActiveSide,
-    standbySide: config.initialActiveSide === 'a' ? 'b' : 'a',
-    activation: 'NotReady',
-    progress: 0,
-    logLine: '待命中：點擊「推進更新步驟」模擬一次雙映像韌體更新',
-  });
+  const { state, dispatch } = useVirtualBmc();
+  const applyTime = state.fwApplyTime;
+  const stage = state.fwStage;
+  const activeSide = state.fwActiveSide;
+  const standbySide = state.fwStandbySide;
+  const activation = state.fwActivation;
+  const progress = state.fwProgress;
+  const logLine = state.fwLogLine;
 
-  const isUploaded = state.stage !== 'Idle';
-  const isVerified = state.stage === 'Verified' || state.stage === 'Flashed' || state.stage === 'Rebooted';
-  const isFlashed = state.stage === 'Flashed' || state.stage === 'Rebooted';
-  const isRebooted = state.stage === 'Rebooted';
+  const isUploaded = stage !== 'Idle';
+  const isVerified = stage === 'Verified' || stage === 'Flashed' || stage === 'Rebooted';
+  const isFlashed = stage === 'Flashed' || stage === 'Rebooted';
+  const isRebooted = stage === 'Rebooted';
 
   return (
     <div className="wb-stack">
@@ -26,14 +24,14 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
           <button
             type="button"
             className={`wb-toggle ${applyTime === 'Immediate' ? 'is-active' : ''}`}
-            onClick={() => setApplyTime('Immediate')}
+            onClick={() => dispatch({ type: 'SET_FW_APPLY_TIME', applyTime: 'Immediate' })}
           >
             ApplyTime: Immediate
           </button>
           <button
             type="button"
             className={`wb-toggle ${applyTime === 'OnReset' ? 'is-active' : ''}`}
-            onClick={() => setApplyTime('OnReset')}
+            onClick={() => dispatch({ type: 'SET_FW_APPLY_TIME', applyTime: 'OnReset' })}
           >
             ApplyTime: OnReset
           </button>
@@ -43,7 +41,7 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
           <button
             type="button"
             className="wb-action-btn"
-            onClick={() => setState((prev) => advanceFirmwareUpdate(prev, applyTime))}
+            onClick={() => dispatch({ type: 'ADVANCE_FW_UPDATE' })}
           >
             <UploadCloud size={14} />
             <span>{isRebooted ? '重置流程' : '推進更新步驟'}</span>
@@ -52,14 +50,7 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
             type="button"
             className="wb-action-btn"
             onClick={() =>
-              setState({
-                stage: 'Idle',
-                activeSide: config.initialActiveSide,
-                standbySide: config.initialActiveSide === 'a' ? 'b' : 'a',
-                activation: 'NotReady',
-                progress: 0,
-                logLine: '已重置為初始狀態',
-              })
+              dispatch({ type: 'RESET_FW_UPDATE', initialActiveSide: config.initialActiveSide })
             }
           >
             <RotateCcw size={14} />
@@ -112,7 +103,7 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
             strokeWidth="2.2"
             markerEnd="url(#fw-arrow)"
           />
-          {state.stage === 'Uploaded' && (
+          {stage === 'Uploaded' && (
             <circle cx="143" cy="76" r="4" fill="#1f5ea8" className="pulse-dot" />
           )}
 
@@ -159,7 +150,7 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
             {isVerified ? '驗簽通過 (publickey)' : '等待映像上傳'}
           </text>
           <text x="397" y="96" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#1f5ea8">
-            Activation: {state.activation}
+            Activation: {activation}
           </text>
 
           <path
@@ -168,7 +159,7 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
             strokeWidth="2.2"
             markerEnd="url(#fw-arrow)"
           />
-          {state.stage === 'Verified' && (
+          {stage === 'Verified' && (
             <circle cx="497" cy="76" r="4" fill="#167c5c" className="pulse-dot" />
           )}
 
@@ -185,26 +176,26 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
             height="56"
             rx="7"
             fill={
-              state.activeSide === 'a'
+              activeSide === 'a'
                 ? '#1d5444'
-                : state.standbySide === 'a' && isFlashed
+                : standbySide === 'a' && isFlashed
                   ? '#23446b'
                   : '#2e3c54'
             }
             stroke={
-              state.activeSide === 'a'
+              activeSide === 'a'
                 ? '#4fd1a5'
-                : state.standbySide === 'a' && isFlashed
+                : standbySide === 'a' && isFlashed
                   ? '#7ba6d9'
                   : '#4d5f7d'
             }
             strokeWidth="1.8"
           />
           <text x="550" y="80" fontSize="11" fontWeight="700" fill="#fffdf8">
-            rofs-a {state.activeSide === 'a' ? '(Active)' : '(Standby)'}
+            rofs-a {activeSide === 'a' ? '(Active)' : '(Standby)'}
           </text>
           <text x="550" y="98" fontSize="9.2" fill="#c6d3e6">
-            {state.activeSide === 'a'
+            {activeSide === 'a'
               ? isRebooted
                 ? '新版本已啟用'
                 : '目前運行分區'
@@ -220,26 +211,26 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
             height="56"
             rx="7"
             fill={
-              state.activeSide === 'b'
+              activeSide === 'b'
                 ? '#1d5444'
-                : state.standbySide === 'b' && isFlashed
+                : standbySide === 'b' && isFlashed
                   ? '#23446b'
                   : '#2e3c54'
             }
             stroke={
-              state.activeSide === 'b'
+              activeSide === 'b'
                 ? '#4fd1a5'
-                : state.standbySide === 'b' && isFlashed
+                : standbySide === 'b' && isFlashed
                   ? '#7ba6d9'
                   : '#4d5f7d'
             }
             strokeWidth="1.8"
           />
           <text x="550" y="148" fontSize="11" fontWeight="700" fill="#fffdf8">
-            rofs-b {state.activeSide === 'b' ? '(Active)' : '(Standby)'}
+            rofs-b {activeSide === 'b' ? '(Active)' : '(Standby)'}
           </text>
           <text x="550" y="166" fontSize="9.2" fill="#c6d3e6">
-            {state.activeSide === 'b'
+            {activeSide === 'b'
               ? isRebooted
                 ? '新版本已啟用'
                 : '目前運行分區'
@@ -260,7 +251,7 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
             strokeWidth="1.8"
           />
           <text x="322" y="168" textAnchor="middle" fontSize="11" fontWeight="700" fill="#24304a">
-            u-boot-env: bootside={isFlashed && !isRebooted ? state.standbySide : state.activeSide}
+            u-boot-env: bootside={isFlashed && !isRebooted ? standbySide : activeSide}
           </text>
           <text x="322" y="186" textAnchor="middle" fontSize="9.5" fill="#55637d">
             {isRebooted
@@ -276,20 +267,20 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
       <div className="wb-card">
         <div className="wb-card-title">
           <span>
-            雙映像更新進度：{state.stage} ({state.progress}%) · Active Side = {state.activeSide}
+            雙映像更新進度：{stage} ({progress}%) · Active Side = {activeSide}
           </span>
         </div>
         <div className="progress-track">
-          <div className="progress-fill" style={{ width: `${state.progress}%` }} />
+          <div className="progress-fill" style={{ width: `${progress}%` }} />
         </div>
         <div className="wb-kv-list" style={{ marginTop: '0.75rem' }}>
           <div className="wb-kv">
             <span>D-Bus Activation</span>
-            <code>{state.activation}</code>
+            <code>{activation}</code>
           </div>
           <div className="wb-kv">
             <span>當前動作紀錄</span>
-            <code>{state.logLine}</code>
+            <code>{logLine}</code>
           </div>
         </div>
       </div>

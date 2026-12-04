@@ -1,12 +1,8 @@
-import { useState } from 'react';
 import { Power, Cpu, RotateCcw } from 'lucide-react';
 import type { StateTargetsConfig } from '../../types/curriculum';
-import {
-  computeStateTransition,
-  simulateAcPowerRestore,
-  type PowerRestorePolicy,
-  type StateTransitionResult,
-} from '../../lib/simulators';
+import { simulateAcPowerRestore } from '../../lib/simulators';
+import { useVirtualBmc } from '../../context/VirtualBmcContext';
+import { computeSoftOffService } from '../../lib/virtualBmc';
 
 function formatShortUnit(unit: string): string {
   const map: Record<string, string> = {
@@ -18,41 +14,41 @@ function formatShortUnit(unit: string): string {
   return map[unit] ?? unit.replace(/\.service$|\.target$/, '');
 }
 
-export function StateTargetsWorkbench({ config }: { config: StateTargetsConfig }) {
-  const [policy, setPolicy] = useState<PowerRestorePolicy>(config.initialPowerPolicy);
-  const [lastHostRunning, setLastHostRunning] = useState<boolean>(
-    config.initialHostState === 'Running',
-  );
-  const [state, setState] = useState<StateTransitionResult>(() =>
-    computeStateTransition(
-      config.initialHostState === 'Running'
-        ? 'PowerOn'
-        : config.initialHostState === 'Quiesced'
-          ? 'HostQuiesce'
-          : 'ForceOff',
-    ),
-  );
+export function StateTargetsWorkbench({ config: _config }: { config: StateTargetsConfig }) {
+  const { state, dispatch } = useVirtualBmc();
+  const policy = state.powerPolicy;
 
   const runAction = (action: 'PowerOn' | 'GracefulShutdown' | 'ForceOff' | 'HostQuiesce') => {
-    const next = computeStateTransition(action);
-    setState(next);
-    if (action === 'PowerOn') {
-      setLastHostRunning(true);
-    } else if (action === 'GracefulShutdown' || action === 'ForceOff') {
-      setLastHostRunning(false);
-    }
+    dispatch({ type: 'TRIGGER_HOST_TRANSITION', action });
   };
 
   const runApr = () => {
-    const next = simulateAcPowerRestore(policy, lastHostRunning);
-    setState(next);
-    setLastHostRunning(next.hostState === 'Running');
+    const next = simulateAcPowerRestore(policy, state.lastHostRunning);
+    const softOffSvc = computeSoftOffService(state);
+    const targets = next.activeTargets.map((t) => (t === 'pldmSoftPowerOff.service' ? softOffSvc : t));
+    dispatch({
+      type: 'PATCH_STATE',
+      patch: {
+        chassisState: next.chassisState,
+        hostState: next.hostState,
+        lastHostRunning: next.hostState === 'Running',
+        activeTargets: targets,
+        stateDescription: next.description,
+        journalLines: [
+          ...state.journalLines.slice(-14),
+          `phosphor-discover-system-state: APR (${policy}) -> CurrentHostState=${next.hostState}`,
+        ],
+      },
+    });
   };
 
   const isChassisOn = state.chassisState === 'On';
   const isHostRunning = state.hostState === 'Running';
   const isQuiesced = state.hostState === 'Quiesced';
-  const isSoftOff = state.activeTargets.includes('pldmSoftPowerOff.service');
+  const softOffSvc = computeSoftOffService(state);
+  const isSoftOff =
+    state.activeTargets.includes('pldmSoftPowerOff.service') ||
+    state.activeTargets.includes('xyz.openbmc_project.Ipmi.Internal.SoftPowerOff.service');
   const lastTarget = state.activeTargets[state.activeTargets.length - 1] ?? 'Done';
 
   return (
@@ -96,7 +92,7 @@ export function StateTargetsWorkbench({ config }: { config: StateTargetsConfig }
               key={pol}
               type="button"
               className={`wb-toggle ${policy === pol ? 'is-active' : ''}`}
-              onClick={() => setPolicy(pol)}
+              onClick={() => dispatch({ type: 'SET_POWER_POLICY', policy: pol })}
             >
               Policy: {pol}
             </button>
@@ -239,7 +235,9 @@ export function StateTargetsWorkbench({ config }: { config: StateTargetsConfig }
           </text>
           <text x="620" y="175" textAnchor="middle" fontSize="9.8" fontWeight="700" fill="#fffdf8">
             {isSoftOff
-              ? 'pldmSoftPowerOff.service'
+              ? softOffSvc === 'pldmSoftPowerOff.service'
+                ? 'pldmSoftPowerOff.service'
+                : 'Ipmi.SoftPowerOff.service'
               : isQuiesced
                 ? 'reset-sensor-states@0'
                 : formatShortUnit(lastTarget)}
@@ -267,7 +265,7 @@ export function StateTargetsWorkbench({ config }: { config: StateTargetsConfig }
               <code>{state.hostState}</code>
             </div>
           </div>
-          <p className="wb-note">{state.description}</p>
+          <p className="wb-note">{state.stateDescription}</p>
         </div>
 
         <div className="wb-card">

@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import { Cpu, HardDrive, Layers, RotateCcw, ShieldAlert, CheckCircle2 } from 'lucide-react';
 import type { YoctoBuildConfig } from '../../types/curriculum';
 import { computeYoctoImagePlan, simulateUbootBoot } from '../../lib/simulators';
+import { useVirtualBmc } from '../../context/VirtualBmcContext';
 
 const DISTRO_FEATURE_OPTIONS = [
   { id: 'phosphor-mmc', label: 'phosphor-mmc (eMMC 雙分區)' },
@@ -11,34 +11,22 @@ const DISTRO_FEATURE_OPTIONS = [
 ];
 
 export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
-  const [features, setFeatures] = useState<string[]>(config.defaultDistroFeatures);
-  const [aspeedBound, setAspeedBound] = useState(true);
-  const [selectedLayer, setSelectedLayer] = useState<'oe' | 'phosphor' | 'bsp'>('phosphor');
-
-  // kernel-sysfs mode state
-  const [dtsTempEnabled, setDtsTempEnabled] = useState(true);
-  const [mctpKernelEnabled, setMctpKernelEnabled] = useState(true);
-  const [rawRegTemp, setRawRegTemp] = useState(38);
-
-  // uboot-bootside mode state
-  const [bootside, setBootside] = useState<'a' | 'b'>('a');
-  const [sideBHealthy, setSideBHealthy] = useState(true);
-  const [bootNonce, setBootNonce] = useState(0);
+  const { state, dispatch } = useVirtualBmc();
+  const features = state.distroFeatures;
+  const aspeedBound = state.aspeedBound;
+  const selectedLayer = state.selectedLayer;
+  const dtsTempEnabled = state.dtsTempEnabled;
+  const mctpKernelEnabled = state.mctpKernelEnabled;
+  const rawRegTemp = state.rawRegTempC;
+  const bootside = state.bootside;
+  const sideBHealthy = state.sideBHealthy;
+  const bootNonce = state.bootNonce;
 
   if (config.mode === 'layers') {
     const plan = computeYoctoImagePlan(features, aspeedBound);
 
     const toggleFeature = (id: string) => {
-      setFeatures((prev) => {
-        const exists = prev.includes(id);
-        let next = exists ? prev.filter((f) => f !== id) : [...prev, id];
-        if (!exists && id === 'phosphor-mmc') {
-          next = next.filter((f) => f !== 'obmc-ubi-fs');
-        } else if (!exists && id === 'obmc-ubi-fs') {
-          next = next.filter((f) => f !== 'phosphor-mmc');
-        }
-        return next;
-      });
+      dispatch({ type: 'TOGGLE_DISTRO_FEATURE', feature: id });
     };
 
     return (
@@ -61,7 +49,7 @@ export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
             <button
               type="button"
               className={`wb-toggle ${aspeedBound ? 'is-active' : ''}`}
-              onClick={() => setAspeedBound((v) => !v)}
+              onClick={() => dispatch({ type: 'TOGGLE_ASPEED_BOUND' })}
             >
               meta-aspeed BSP
             </button>
@@ -77,7 +65,7 @@ export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
             </defs>
 
             {/* 2.5D Stacked Layer Slabs (Left) */}
-            <g onClick={() => setSelectedLayer('oe')} style={{ cursor: 'pointer' }}>
+            <g onClick={() => dispatch({ type: 'SELECT_LAYER', layer: 'oe' })} style={{ cursor: 'pointer' }}>
               <polygon
                 points="40,210 230,210 260,185 70,185"
                 fill={selectedLayer === 'oe' ? '#e5d6b8' : '#efe4cf'}
@@ -89,7 +77,7 @@ export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
               </text>
             </g>
 
-            <g onClick={() => setSelectedLayer('phosphor')} style={{ cursor: 'pointer' }}>
+            <g onClick={() => dispatch({ type: 'SELECT_LAYER', layer: 'phosphor' })} style={{ cursor: 'pointer' }}>
               <polygon
                 points="40,152 230,152 260,127 70,127"
                 fill={selectedLayer === 'phosphor' ? '#d8e8fc' : '#e7f0fc'}
@@ -101,7 +89,7 @@ export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
               </text>
             </g>
 
-            <g onClick={() => setSelectedLayer('bsp')} style={{ cursor: 'pointer' }}>
+            <g onClick={() => dispatch({ type: 'SELECT_LAYER', layer: 'bsp' })} style={{ cursor: 'pointer' }}>
               <polygon
                 points="40,94 230,94 260,69 70,69"
                 fill={aspeedBound ? (selectedLayer === 'bsp' ? '#fbe7c8' : '#fdf2df') : '#f0ece4'}
@@ -207,14 +195,14 @@ export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
             <button
               type="button"
               className={`wb-toggle ${dtsTempEnabled ? 'is-active' : ''}`}
-              onClick={() => setDtsTempEnabled((v) => !v)}
+              onClick={() => dispatch({ type: 'TOGGLE_DTS_TEMP' })}
             >
               DTS 啟用 tmp75@48
             </button>
             <button
               type="button"
               className={`wb-toggle ${mctpKernelEnabled ? 'is-active' : ''}`}
-              onClick={() => setMctpKernelEnabled((v) => !v)}
+              onClick={() => dispatch({ type: 'TOGGLE_MCTP_KERNEL' })}
             >
               CONFIG_MCTP=y (AF_MCTP)
             </button>
@@ -226,7 +214,7 @@ export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
               min={20}
               max={85}
               value={rawRegTemp}
-              onChange={(e) => setRawRegTemp(Number(e.target.value))}
+              onChange={(e) => dispatch({ type: 'SET_RAW_REG_TEMP', tempC: Number(e.target.value) })}
             />
           </label>
         </div>
@@ -393,8 +381,8 @@ export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
             type="button"
             className={`wb-toggle ${bootside === 'a' ? 'is-active' : ''}`}
             onClick={() => {
-              setBootside('a');
-              setBootNonce((n) => n + 1);
+              dispatch({ type: 'SET_BOOTSIDE', side: 'a' });
+              dispatch({ type: 'TRIGGER_UBOOT_BOOT' });
             }}
           >
             fw_setenv bootside a
@@ -403,8 +391,8 @@ export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
             type="button"
             className={`wb-toggle ${bootside === 'b' ? 'is-active' : ''}`}
             onClick={() => {
-              setBootside('b');
-              setBootNonce((n) => n + 1);
+              dispatch({ type: 'SET_BOOTSIDE', side: 'b' });
+              dispatch({ type: 'TRIGGER_UBOOT_BOOT' });
             }}
           >
             fw_setenv bootside b
@@ -413,8 +401,8 @@ export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
             type="button"
             className={`wb-toggle ${sideBHealthy ? 'is-active' : ''}`}
             onClick={() => {
-              setSideBHealthy((v) => !v);
-              setBootNonce((n) => n + 1);
+              dispatch({ type: 'TOGGLE_SIDE_B_HEALTHY' });
+              dispatch({ type: 'TRIGGER_UBOOT_BOOT' });
             }}
           >
             rofs-b 映像完整：{sideBHealthy ? '正常' : '損壞'}
@@ -423,7 +411,7 @@ export function YoctoBuildWorkbench({ config }: { config: YoctoBuildConfig }) {
         <button
           type="button"
           className="wb-action-btn"
-          onClick={() => setBootNonce((n) => n + 1)}
+          onClick={() => dispatch({ type: 'TRIGGER_UBOOT_BOOT' })}
         >
           <RotateCcw size={14} />
           <span>模擬重開機 (#{bootNonce + 1})</span>

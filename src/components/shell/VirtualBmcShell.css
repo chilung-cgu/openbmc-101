@@ -1,0 +1,165 @@
+.bmc-shell-card {
+  margin-top: 1rem;
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  padding: 0.85rem;
+  background: #f8f2e5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.bmc-shell-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.bmc-shell-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.bmc-shell-hint {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.bmc-shell-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.28rem 0.6rem;
+  border-radius: 7px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bmc-shell-clear-btn:hover {
+  background: var(--bg-subtle);
+}
+
+.bmc-shell-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.bmc-shell-chip {
+  padding: 0.28rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--accent-blue);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bmc-shell-chip:hover {
+  background: var(--accent-blue-soft);
+  border-color: var(--accent-blue);
+}
+
+.bmc-shell-terminal {
+  background: #1d2638;
+  color: #edf2f7;
+  border-radius: 10px;
+  padding: 0.75rem 0.85rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.bmc-shell-welcome {
+  color: #9fb0c9;
+  font-size: 0.75rem;
+}
+
+.bmc-shell-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.bmc-shell-cmd-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.bmc-shell-prompt {
+  color: #8ce9b5;
+  font-weight: 700;
+  white-space: pre;
+}
+
+.bmc-shell-cmd-text {
+  color: #ffffff;
+  word-break: break-word;
+}
+
+.bmc-shell-sync-badge {
+  margin-left: auto;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(140, 233, 181, 0.16);
+  color: #8ce9b5;
+  border: 1px solid rgba(140, 233, 181, 0.35);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.bmc-shell-output {
+  margin: 0;
+  padding-left: 0.6rem;
+  color: #dce5f2;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+}
+
+.bmc-shell-output.is-error {
+  color: #fca5a5;
+}
+
+.bmc-shell-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+  margin-top: 0.15rem;
+}
+
+.bmc-shell-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  padding: 0;
+}
+
+.bmc-shell-input::placeholder {
+  color: #7c8ca8;
+}

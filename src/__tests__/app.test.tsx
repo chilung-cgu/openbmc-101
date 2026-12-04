@@ -86,4 +86,23 @@ describe('OpenBMC 101 App UI Interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: /模擬 AC 斷電恢復/ }));
     expect(screen.getAllByText(/Running/).length).toBeGreaterThan(0);
   });
+
+  it('synchronizes Virtual BMC Shell busctl command directly to SensorPidWorkbench UI', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /4\.2 Failsafe PWM/ }));
+
+    const shellInput = screen.getByLabelText('虛擬 BMC Shell 指令輸入');
+    fireEvent.change(shellInput, {
+      target: {
+        value:
+          'busctl set-property xyz.openbmc_project.State.FanCtrl /xyz/openbmc_project/settings/fanctrl/zone0 xyz.openbmc_project.Control.Mode Manual b true',
+      },
+    });
+    fireEvent.submit(shellInput.closest('form')!);
+
+    expect(screen.getByText(/Manual Override \(Control\.Mode\.Manual=true\)/)).toBeInTheDocument();
+    expect(screen.getAllByText(/\[State Synced\]/).length).toBeGreaterThan(0);
+  });
 });

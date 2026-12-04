@@ -10,9 +10,12 @@ import {
   X,
 } from 'lucide-react';
 import { CHAPTERS, LESSONS } from '../../data/curriculum';
+import { VirtualBmcProvider } from '../../context/VirtualBmcContext';
+import { executeBmcShellCommand } from '../../lib/bmcShell';
 import { Sidebar } from './Sidebar';
 import { LessonGuide } from './LessonGuide';
 import { WorkbenchHost } from '../workbench/WorkbenchHost';
+import { VirtualBmcShell } from '../shell/VirtualBmcShell';
 import { CrossRepoGraph } from '../diagrams/CrossRepoGraph';
 import { UpstreamRefPanel } from '../upstream/UpstreamRefPanel';
 
@@ -24,6 +27,7 @@ export function AppShell() {
   const [completedIds, setCompletedIds] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [shellExpanded, setShellExpanded] = useState(true);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -142,67 +146,89 @@ export function AppShell() {
           <p className="lesson-subtitle">{lesson.subtitle}</p>
         </div>
 
-        <div className="lesson-workspace">
-          <section className="stage-pane" aria-label="互動舞台">
-            <div className="stage-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'workbench'}
-                className={`stage-tab ${activeTab === 'workbench' ? 'is-active' : ''}`}
-                onClick={() => setActiveTab('workbench')}
-              >
-                <Sliders size={15} />
-                <span>互動模擬工作台</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'graph'}
-                className={`stage-tab ${activeTab === 'graph' ? 'is-active' : ''}`}
-                onClick={() => setActiveTab('graph')}
-              >
-                <Network size={15} />
-                <span>跨 Repo 互動圖</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'upstream'}
-                className={`stage-tab ${activeTab === 'upstream' ? 'is-active' : ''}`}
-                onClick={() => setActiveTab('upstream')}
-              >
-                <Terminal size={15} />
-                <span>上游 Recipe 與實機指令</span>
-              </button>
-            </div>
+        <VirtualBmcProvider
+          key={lesson.id}
+          lesson={lesson}
+          commandExecutor={executeBmcShellCommand}
+        >
+          <div className="lesson-workspace">
+            <section className="stage-pane" aria-label="互動舞台">
+              <div className="stage-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'workbench'}
+                  className={`stage-tab ${activeTab === 'workbench' ? 'is-active' : ''}`}
+                  onClick={() => setActiveTab('workbench')}
+                >
+                  <Sliders size={15} />
+                  <span>互動模擬工作台</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'graph'}
+                  className={`stage-tab ${activeTab === 'graph' ? 'is-active' : ''}`}
+                  onClick={() => setActiveTab('graph')}
+                >
+                  <Network size={15} />
+                  <span>跨 Repo 互動圖</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'upstream'}
+                  className={`stage-tab ${activeTab === 'upstream' ? 'is-active' : ''}`}
+                  onClick={() => setActiveTab('upstream')}
+                >
+                  <Terminal size={15} />
+                  <span>上游 Recipe 與實機指令</span>
+                </button>
+              </div>
 
-            <div className="stage-body">
-              {activeTab === 'workbench' && <WorkbenchHost key={lesson.id} config={lesson.workbench} />}
-              {activeTab === 'graph' && (
-                <CrossRepoGraph
-                  key={lesson.id}
-                  involvedRepoIds={lesson.crossRepoGraph.involvedRepoIds}
-                  edges={lesson.crossRepoGraph.edges}
-                />
-              )}
-              {activeTab === 'upstream' && <UpstreamRefPanel key={lesson.id} lesson={lesson} />}
-            </div>
-          </section>
+              <div className="stage-body">
+                {activeTab === 'workbench' && (
+                  <div className="wb-stack">
+                    <WorkbenchHost key={lesson.id} config={lesson.workbench} />
+                    <div className="wb-toolbar">
+                      <button
+                        type="button"
+                        className={`wb-toggle ${shellExpanded ? 'is-active' : ''}`}
+                        onClick={() => setShellExpanded((v) => !v)}
+                        aria-expanded={shellExpanded}
+                      >
+                        <Terminal size={14} />
+                        <span>{shellExpanded ? '收合虛擬 BMC Shell' : '展開虛擬 BMC Shell'}</span>
+                      </button>
+                    </div>
+                    {shellExpanded && <VirtualBmcShell />}
+                  </div>
+                )}
+                {activeTab === 'graph' && (
+                  <CrossRepoGraph
+                    key={lesson.id}
+                    involvedRepoIds={lesson.crossRepoGraph.involvedRepoIds}
+                    edges={lesson.crossRepoGraph.edges}
+                  />
+                )}
+                {activeTab === 'upstream' && <UpstreamRefPanel key={lesson.id} lesson={lesson} />}
+              </div>
+            </section>
 
-          <LessonGuide
-            key={lesson.id}
-            lesson={lesson}
-            isCompleted={completedIds.has(lesson.id)}
-            onToggleComplete={toggleComplete}
-            hasPrev={activeIndex > 0}
-            hasNext={activeIndex < LESSONS.length - 1}
-            onPrev={() => activeIndex > 0 && selectLesson(LESSONS[activeIndex - 1].id)}
-            onNext={() =>
-              activeIndex < LESSONS.length - 1 && selectLesson(LESSONS[activeIndex + 1].id)
-            }
-          />
-        </div>
+            <LessonGuide
+              key={lesson.id}
+              lesson={lesson}
+              isCompleted={completedIds.has(lesson.id)}
+              onToggleComplete={toggleComplete}
+              hasPrev={activeIndex > 0}
+              hasNext={activeIndex < LESSONS.length - 1}
+              onPrev={() => activeIndex > 0 && selectLesson(LESSONS[activeIndex - 1].id)}
+              onNext={() =>
+                activeIndex < LESSONS.length - 1 && selectLesson(LESSONS[activeIndex + 1].id)
+              }
+            />
+          </div>
+        </VirtualBmcProvider>
       </main>
     </div>
   );

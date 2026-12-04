@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import { ArrowRight, Play, RotateCcw } from 'lucide-react';
 import type { ProtocolTraceConfig } from '../../types/curriculum';
 import { estimateTextWidth } from '../../lib/graphLayout';
+import { useVirtualBmc } from '../../context/VirtualBmcContext';
 
 function fitBoxLabel(text: string, fontSize: number, maxWidth: number): string[] {
   if (estimateTextWidth(text, fontSize) <= maxWidth) {
@@ -40,7 +40,8 @@ function fitBoxLabel(text: string, fontSize: number, maxWidth: number): string[]
 }
 
 export function ProtocolTraceWorkbench({ config }: { config: ProtocolTraceConfig }) {
-  const [stepIndex, setStepIndex] = useState(0);
+  const { state, dispatch } = useVirtualBmc();
+  const stepIndex = Math.min(state.protocolStepIndex, Math.max(0, config.hops.length - 1));
   const currentHop = config.hops[stepIndex] ?? config.hops[0];
 
   const hopCount = Math.max(1, config.hops.length);
@@ -57,7 +58,7 @@ export function ProtocolTraceWorkbench({ config }: { config: ProtocolTraceConfig
           <button
             type="button"
             className="wb-action-btn"
-            onClick={() => setStepIndex((i) => Math.max(0, i - 1))}
+            onClick={() => dispatch({ type: 'SET_PROTOCOL_STEP', index: Math.max(0, stepIndex - 1) })}
             disabled={stepIndex === 0}
           >
             上一步
@@ -65,7 +66,12 @@ export function ProtocolTraceWorkbench({ config }: { config: ProtocolTraceConfig
           <button
             type="button"
             className="wb-action-btn"
-            onClick={() => setStepIndex((i) => Math.min(config.hops.length - 1, i + 1))}
+            onClick={() =>
+              dispatch({
+                type: 'SET_PROTOCOL_STEP',
+                index: Math.min(config.hops.length - 1, stepIndex + 1),
+              })
+            }
             disabled={stepIndex >= config.hops.length - 1}
           >
             <Play size={14} />
@@ -73,7 +79,11 @@ export function ProtocolTraceWorkbench({ config }: { config: ProtocolTraceConfig
               下一步 ({stepIndex + 1}/{config.hops.length})
             </span>
           </button>
-          <button type="button" className="wb-action-btn" onClick={() => setStepIndex(0)}>
+          <button
+            type="button"
+            className="wb-action-btn"
+            onClick={() => dispatch({ type: 'SET_PROTOCOL_STEP', index: 0 })}
+          >
             <RotateCcw size={14} />
             <span>重置</span>
           </button>
@@ -125,7 +135,11 @@ export function ProtocolTraceWorkbench({ config }: { config: ProtocolTraceConfig
             const protoLines = fitBoxLabel(hop.protocol, 8.8, boxWidth - 16);
 
             return (
-              <g key={hop.id} onClick={() => setStepIndex(idx)} style={{ cursor: 'pointer' }}>
+              <g
+                key={hop.id}
+                onClick={() => dispatch({ type: 'SET_PROTOCOL_STEP', index: idx })}
+                style={{ cursor: 'pointer' }}
+              >
                 {idx < hopCount - 1 && (
                   <>
                     <line
@@ -248,7 +262,7 @@ export function ProtocolTraceWorkbench({ config }: { config: ProtocolTraceConfig
             key={hop.id}
             type="button"
             className={`hop-pill ${idx === stepIndex ? 'is-active' : idx < stepIndex ? 'is-visited' : ''}`}
-            onClick={() => setStepIndex(idx)}
+            onClick={() => dispatch({ type: 'SET_PROTOCOL_STEP', index: idx })}
           >
             <span>{hop.actorLabel}</span>
             <ArrowRight size={13} />

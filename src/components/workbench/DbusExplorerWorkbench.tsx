@@ -1,40 +1,45 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bus, RefreshCw, Search, ShieldCheck, AlertTriangle } from 'lucide-react';
 import type { DbusExplorerConfig } from '../../types/curriculum';
+import { useVirtualBmc } from '../../context/VirtualBmcContext';
+import { isEntityProbeMatched, isFruDetected } from '../../lib/virtualBmc';
 
 export function DbusExplorerWorkbench({ config }: { config: DbusExplorerConfig }) {
-  // microservices mode
-  const [bmcwebRunning, setBmcwebRunning] = useState(true);
+  const { state, dispatch } = useVirtualBmc();
+  const crashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (crashTimerRef.current) {
+        clearTimeout(crashTimerRef.current);
+      }
+    };
+  }, []);
+
+  const bmcwebRunning = state.services['bmcweb.service'] === 'active';
   const [lastIsolationNote, setLastIsolationNote] = useState(
     '四個 daemon 在各自獨立行程中運行，透過 System D-Bus 交換訊息；右側風扇控制全程不中斷。',
   );
 
-  // yaml-interfaces mode
-  const [selectedSchema, setSelectedSchema] = useState<'Sensor.Value' | 'State.Host'>(
-    config.focusInterface.includes('State.Host') ? 'State.Host' : 'Sensor.Value',
-  );
-  const [extraPropAdded, setExtraPropAdded] = useState(false);
-
-  // sdbusplus-codegen mode
-  const [callMode, setCallMode] = useState<'async' | 'signal'>('async');
-  const [eventLog, setEventLog] = useState<string[]>([
-    'boost::asio io_context 運行中（單執行緒事件迴圈保持非阻塞）',
-  ]);
-
-  // object-mapper mode
-  const [psuSensorOnline, setPsuSensorOnline] = useState(true);
-  const [mapperQueryResult, setMapperQueryResult] = useState<string | null>(null);
-
-  // entity-probe mode
-  const [fruProductName, setFruProductName] = useState<'Baseboard_RevA' | 'Unknown_Board'>('Baseboard_RevA');
-  const [gpioPresent, setGpioPresent] = useState(true);
+  const selectedSchema = state.selectedSchema;
+  const extraPropAdded = state.extraPropAdded;
+  const callMode = state.callMode;
+  const eventLog = state.dbusEventLog;
+  const psuSensorOnline = state.services['xyz.openbmc_project.PSUSensor.service'] === 'active';
+  const mapperQueryResult = state.mapperQueryResult;
+  const fruProductName = state.fruProductName;
+  const gpioPresent = state.gpioPresent;
 
   if (config.mode === 'entity-probe') {
-    const probeMatched = fruProductName === 'Baseboard_RevA' && gpioPresent;
+    const fruDetected = isFruDetected(state);
+    const probeMatched = isEntityProbeMatched(state);
+    const hasBlacklist = state.blacklistedBuses.length > 0;
     const probeJson = `{\n  "Exposes": [\n    { "Name": "Inlet_Temp", "Type": "TMP75", "Bus": 2, "Address": "0x48" },\n    { "Name": "Zone_0", "Type": "Pid.Zone", "MinThermalOutput": 30 }\n  ],\n  "Name": "Baseboard",\n  "Probe": [\n    "xyz.openbmc_project.FruDevice({'BOARD_PRODUCT_NAME': 'Baseboard_RevA'})",\n    "AND",\n    "xyz.openbmc_project.Inventory.Source.GpioPresence({'Present': true})"\n  ]\n}`;
     const dbusTree = probeMatched
       ? `/xyz/openbmc_project/inventory/system/board/Baseboard\n ├─ xyz.openbmc_project.Inventory.Item.Board\n ├─ xyz.openbmc_project.Configuration.TMP75 (Inlet_Temp)\n └─ xyz.openbmc_project.Configuration.Pid.Zone (Zone_0)`
-      : `/xyz/openbmc_project/inventory/system\n └─ (Probe 條件未命中：BOARD_PRODUCT_NAME="${fruProductName}", Present=${gpioPresent})`;
+      : hasBlacklist
+        ? `/xyz/openbmc_project/inventory/system\n └─ (I2C Bus ${state.blacklistedBuses.join(', ')} 已被 blacklist.json 封鎖，FruDevice 無法掃描 EEPROM)`
+        : `/xyz/openbmc_project/inventory/system\n └─ (Probe 條件未命中：BOARD_PRODUCT_NAME="${fruProductName}", Present=${gpioPresent})`;
 
     return (
       <div className="wb-stack">
@@ -44,7 +49,10 @@ export function DbusExplorerWorkbench({ config }: { config: DbusExplorerConfig }
               type="button"
               className={`wb-toggle ${fruProductName === 'Baseboard_RevA' ? 'is-active' : ''}`}
               onClick={() =>
-                setFruProductName((p) => (p === 'Baseboard_RevA' ? 'Unknown_Board' : 'Baseboard_RevA'))
+                dispatch({
+                  type: 'SET_FRU_PRODUCT_NAME',
+                  productName: fruProductName === 'Baseboard_RevA' ? 'Unknown_Board' : 'Baseboard_RevA',
+                })
               }
             >
               FRU BOARD_PRODUCT_NAME: {fruProductName}
@@ -52,12 +60,21 @@ export function DbusExplorerWorkbench({ config }: { config: DbusExplorerConfig }
             <button
               type="button"
               className={`wb-toggle ${gpioPresent ? 'is-active' : ''}`}
-              onClick={() => setGpioPresent((v) => !v)}
+              onClick={() => dispatch({ type: 'TOGGLE_GPIO_PRESENT' })}
             >
               GPIO Presence: {gpioPresent ? 'Present (true)' : 'Absent (false)'}
             </button>
           </div>
         </div>
+
+        {hasBlacklist && (
+          <div className="wb-status-banner is-warn">
+            <AlertTriangle size={16} />
+            <span>
+              偵測到 EntityManager 黑名單封鎖 I2C Bus [{state.blacklistedBuses.join(', ')}]，FruDevice 掃描已略過該匯流排！
+            </span>
+          </div>
+        )}
 
         <div className="lab-mat">
           <svg viewBox="0 0 740 220" className="lab-svg" role="img" aria-label="EntityManager JSON Probe 動態組態視覺圖">
@@ -73,15 +90,15 @@ export function DbusExplorerWorkbench({ config }: { config: DbusExplorerConfig }
               width="178"
               height="66"
               rx="10"
-              fill={fruProductName === 'Baseboard_RevA' ? '#e4f4ee' : '#fcf0df'}
-              stroke={fruProductName === 'Baseboard_RevA' ? '#167c5c' : '#9e5a0c'}
+              fill={fruDetected && fruProductName === 'Baseboard_RevA' ? '#e4f4ee' : '#fcf0df'}
+              stroke={fruDetected && fruProductName === 'Baseboard_RevA' ? '#167c5c' : '#9e5a0c'}
               strokeWidth="1.8"
             />
             <text x="111" y="57" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#24304a">
               FruDevice (D-Bus)
             </text>
             <text x="111" y="77" textAnchor="middle" fontSize="9.8" fill="#55637d">
-              BOARD_PRODUCT_NAME={fruProductName}
+              {fruDetected ? `BOARD_PRODUCT_NAME=${fruProductName}` : 'Bus 2 黑名單封鎖'}
             </text>
 
             <rect
@@ -198,12 +215,16 @@ export function DbusExplorerWorkbench({ config }: { config: DbusExplorerConfig }
 
   if (config.mode === 'microservices') {
     const simulateCrash = () => {
-      setBmcwebRunning(false);
+      if (crashTimerRef.current) {
+        clearTimeout(crashTimerRef.current);
+      }
+      dispatch({ type: 'SET_SERVICE_STATUS', service: 'bmcweb.service', status: 'failed' });
       setLastIsolationNote(
         'bmcweb.service 崩潰並由 systemd 自動拉起；同時 psusensor 與 swampd 仍透過 D-Bus 維持風扇運轉！',
       );
-      setTimeout(() => {
-        setBmcwebRunning(true);
+      crashTimerRef.current = setTimeout(() => {
+        dispatch({ type: 'RESTART_SERVICE', service: 'bmcweb.service' });
+        crashTimerRef.current = null;
       }, 1100);
     };
 
@@ -345,14 +366,14 @@ export function DbusExplorerWorkbench({ config }: { config: DbusExplorerConfig }
             <button
               type="button"
               className={`wb-toggle ${selectedSchema === 'Sensor.Value' ? 'is-active' : ''}`}
-              onClick={() => setSelectedSchema('Sensor.Value')}
+              onClick={() => dispatch({ type: 'SET_SELECTED_SCHEMA', schema: 'Sensor.Value' })}
             >
               Sensor/Value.interface.yaml
             </button>
             <button
               type="button"
               className={`wb-toggle ${selectedSchema === 'State.Host' ? 'is-active' : ''}`}
-              onClick={() => setSelectedSchema('State.Host')}
+              onClick={() => dispatch({ type: 'SET_SELECTED_SCHEMA', schema: 'State.Host' })}
             >
               State/Host.interface.yaml
             </button>
@@ -360,7 +381,7 @@ export function DbusExplorerWorkbench({ config }: { config: DbusExplorerConfig }
           <button
             type="button"
             className={`wb-toggle ${extraPropAdded ? 'is-active' : ''}`}
-            onClick={() => setExtraPropAdded((v) => !v)}
+            onClick={() => dispatch({ type: 'TOGGLE_EXTRA_PROP' })}
           >
             {extraPropAdded ? '已模擬新增 YAML 屬性' : '+ 模擬新增 YAML 屬性'}
           </button>
@@ -437,19 +458,19 @@ export function DbusExplorerWorkbench({ config }: { config: DbusExplorerConfig }
 
   if (config.mode === 'sdbusplus-codegen') {
     const triggerAsync = () => {
-      setCallMode('async');
-      setEventLog((prev) => [
-        ...prev.slice(-3),
-        'conn->async_method_call(..., "xyz.openbmc_project.PSUSensor", path, "Get", "Value") → 立即讓出執行緒，1.2 ms 後回呼完成',
-      ]);
+      dispatch({ type: 'SET_CALL_MODE', mode: 'async' });
+      dispatch({
+        type: 'APPEND_DBUS_EVENT',
+        line: 'conn->async_method_call(..., "xyz.openbmc_project.PSUSensor", path, "Get", "Value") → 立即讓出執行緒，1.2 ms 後回呼完成',
+      });
     };
 
     const triggerSignal = () => {
-      setCallMode('signal');
-      setEventLog((prev) => [
-        ...prev.slice(-3),
-        'PropertiesChanged signal 收到通知：inlet_temp Value 更新為 41.5 → 零輪詢開銷！',
-      ]);
+      dispatch({ type: 'SET_CALL_MODE', mode: 'signal' });
+      dispatch({
+        type: 'APPEND_DBUS_EVENT',
+        line: 'PropertiesChanged signal 收到通知：inlet_temp Value 更新為 41.5 → 零輪詢開銷！',
+      });
     };
 
     return (
@@ -541,7 +562,8 @@ export function DbusExplorerWorkbench({ config }: { config: DbusExplorerConfig }
         ? ['/xyz/openbmc_project/sensors/voltage/p12v_rail → xyz.openbmc_project.PSUSensor']
         : []),
     ];
-    setMapperQueryResult(entries.join('\n'));
+    dispatch({ type: 'RECORD_MAPPER_PATH', path: '/xyz/openbmc_project/sensors' });
+    dispatch({ type: 'SET_MAPPER_QUERY_RESULT', result: entries.join('\n') });
   };
 
   return (
@@ -551,8 +573,12 @@ export function DbusExplorerWorkbench({ config }: { config: DbusExplorerConfig }
           type="button"
           className={`wb-toggle ${psuSensorOnline ? 'is-active' : ''}`}
           onClick={() => {
-            setPsuSensorOnline((v) => !v);
-            setMapperQueryResult(null);
+            dispatch({
+              type: 'SET_SERVICE_STATUS',
+              service: 'xyz.openbmc_project.PSUSensor.service',
+              status: psuSensorOnline ? 'inactive' : 'active',
+            });
+            dispatch({ type: 'SET_MAPPER_QUERY_RESULT', result: null });
           }}
         >
           psusensor 服務：{psuSensorOnline ? '已上線 (InterfacesAdded)' : '已離線 (NameOwnerChanged)'}

@@ -1,21 +1,23 @@
-import { useState } from 'react';
 import { Activity, Fan, Thermometer } from 'lucide-react';
 import type { SensorPidConfig } from '../../types/curriculum';
 import { computePidAndThreshold } from '../../lib/simulators';
+import { useVirtualBmc } from '../../context/VirtualBmcContext';
+import { isInletTempOnline } from '../../lib/virtualBmc';
 
-export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
-  const [tempC, setTempC] = useState(config.defaultTempC);
-  const [fruPresent, setFruPresent] = useState(config.fruPresent);
-  const [sensorFunctional, setSensorFunctional] = useState(true);
-  const [manualMode, setManualMode] = useState(false);
-  const [manualPwm, setManualPwm] = useState(50);
+export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfig }) {
+  const { state, dispatch } = useVirtualBmc();
+  const tempC = state.rawRegTempC;
+  const fruPresent = state.fruPresent;
+  const sensorFunctional = state.sensorFunctional;
+  const manualMode = state.manualMode;
+  const manualPwm = state.manualPwm;
 
-  const sensorOk = fruPresent && sensorFunctional;
+  const sensorOk = isInletTempOnline(state);
   const pid = computePidAndThreshold(
     tempC,
-    config.targetTempC,
-    config.warningHighC,
-    config.criticalHighC,
+    state.pidParams.targetTempC,
+    state.warningHighC,
+    state.criticalHighC,
     sensorOk,
   );
 
@@ -44,21 +46,21 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
           <button
             type="button"
             className={`wb-toggle ${fruPresent ? 'is-active' : ''}`}
-            onClick={() => setFruPresent((v) => !v)}
+            onClick={() => dispatch({ type: 'TOGGLE_FRU_PRESENT' })}
           >
             FRU EEPROM 在位：{fruPresent ? 'Present' : 'Removed'}
           </button>
           <button
             type="button"
             className={`wb-toggle ${sensorFunctional ? 'is-active' : ''}`}
-            onClick={() => setSensorFunctional((v) => !v)}
+            onClick={() => dispatch({ type: 'TOGGLE_SENSOR_FUNCTIONAL' })}
           >
             hwmon 讀取狀態：{sensorFunctional ? 'Functional' : 'ENXIO 失敗'}
           </button>
           <button
             type="button"
             className={`wb-toggle ${manualMode ? 'is-active' : ''}`}
-            onClick={() => setManualMode((v) => !v)}
+            onClick={() => dispatch({ type: 'SET_MANUAL_MODE', manual: !manualMode })}
           >
             Control.Mode.Manual：{manualMode ? 'true (手動接管)' : 'false (Auto PID)'}
           </button>
@@ -67,14 +69,14 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
         <div className="wb-chip-group">
           <label className="wb-slider-label">
             <span>
-              進氣溫度：{tempC} °C（目標 {config.targetTempC} °C）
+              進氣溫度：{tempC} °C（目標 {state.pidParams.targetTempC} °C）
             </span>
             <input
               type="range"
               min={20}
               max={95}
               value={tempC}
-              onChange={(e) => setTempC(Number(e.target.value))}
+              onChange={(e) => dispatch({ type: 'SET_RAW_REG_TEMP', tempC: Number(e.target.value) })}
             />
           </label>
           {manualMode && (
@@ -85,7 +87,7 @@ export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
                 min={20}
                 max={100}
                 value={manualPwm}
-                onChange={(e) => setManualPwm(Number(e.target.value))}
+                onChange={(e) => dispatch({ type: 'SET_MANUAL_PWM', pwm: Number(e.target.value) })}
               />
             </label>
           )}
