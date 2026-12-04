@@ -1,8 +1,24 @@
-import { Activity, Fan, Thermometer } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, Fan, Flame, Pause, Play, RotateCcw, StepForward, Thermometer } from 'lucide-react';
 import type { SensorPidConfig } from '../../types/curriculum';
-import { computePidAndThreshold } from '../../lib/simulators';
 import { useVirtualBmc } from '../../context/VirtualBmcContext';
 import { isInletTempOnline } from '../../lib/virtualBmc';
+import {
+  evaluateThresholdState,
+  generateInitialPidHistory,
+  pwmToRpm,
+  stepThermalPid,
+  type PidSimState,
+  type PidStepInput,
+} from '../../lib/pidSimulation';
+import './workbench-v1.css';
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfig }) {
   const { state, dispatch } = useVirtualBmc();
@@ -11,33 +27,115 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
   const sensorFunctional = state.sensorFunctional;
   const manualMode = state.manualMode;
   const manualPwm = state.manualPwm;
+  const { kp, ki, kd, targetTempC, loadWatts } = state.pidParams;
 
   const sensorOk = isInletTempOnline(state);
-  const pid = computePidAndThreshold(
-    tempC,
-    state.pidParams.targetTempC,
+
+  const pidInput: PidStepInput = useMemo(
+    () => ({
+      kp,
+      ki,
+      kd,
+      targetTempC,
+      loadWatts,
+      manualMode,
+      manualPwm,
+      sensorOk,
+      warningHighC: state.warningHighC,
+      criticalHighC: state.criticalHighC,
+    }),
+    [kp, ki, kd, targetTempC, loadWatts, manualMode, manualPwm, sensorOk, state.warningHighC, state.criticalHighC],
+  );
+
+  const [pidSim, setPidSim] = useState<PidSimState>(() =>
+    generateInitialPidHistory(tempC, pidInput, 24),
+  );
+  const [isPlaying, setIsPlaying] = useState<boolean>(() => !prefersReducedMotion());
+  const lastExternalTempRef = useRef<number>(tempC);
+
+  // Sync external temperature changes (e.g. slider or Shell / reset)
+  useEffect(() => {
+    if (Math.abs(tempC - lastExternalTempRef.current) > 0.05) {
+      lastExternalTempRef.current = tempC;
+      setPidSim((prev) => ({
+        ...prev,
+        tempC,
+        thresholdState: evaluateThresholdState(
+          tempC,
+          state.warningHighC,
+          state.criticalHighC,
+          sensorOk,
+        ),
+      }));
+    }
+  }, [tempC, sensorOk, state.warningHighC, state.criticalHighC]);
+
+  // Continuous physics loop
+  useEffect(() => {
+    if (!isPlaying) return;
+    const id = setInterval(() => {
+      setPidSim((prev) => stepThermalPid(prev, pidInput));
+    }, 700);
+    return () => clearInterval(id);
+  }, [isPlaying, pidInput]);
+
+  const effectiveTempC = pidSim.tempC;
+  const effectiveThreshold = evaluateThresholdState(
+    effectiveTempC,
     state.warningHighC,
     state.criticalHighC,
     sensorOk,
   );
-
-  const effectivePwm = manualMode ? manualPwm : pid.pwmPercent;
-  const effectiveRpm = manualMode
-    ? Math.round(1800 + (effectivePwm / 100) * 10200)
-    : pid.rpm;
+  const effectivePwm = manualMode ? manualPwm : !sensorOk ? 100 : pidSim.pwmPercent;
+  const effectiveRpm = pwmToRpm(effectivePwm);
+  const errorC = Number((effectiveTempC - targetTempC).toFixed(1));
 
   const stateColor =
-    pid.thresholdState === 'Failsafe' || pid.thresholdState === 'CriticalHigh'
+    effectiveThreshold === 'Failsafe' || effectiveThreshold === 'CriticalHigh'
       ? '#b23434'
-      : pid.thresholdState === 'WarningHigh'
+      : effectiveThreshold === 'WarningHigh'
         ? '#c77d24'
         : '#167c5c';
 
-  const tempBarWidth = Math.round(((Math.min(95, Math.max(20, tempC)) - 20) / 75) * 116);
+  const tempBarWidth = Math.round(((Math.min(95, Math.max(20, effectiveTempC)) - 20) / 75) * 116);
   const spinDuration =
     effectivePwm > 0 ? `${(2.2 - (effectivePwm / 100) * 1.85).toFixed(2)}s` : '0s';
+  const manualWarning = manualMode && (effectiveThreshold === 'CriticalHigh' || !sensorOk);
 
-  const manualWarning = manualMode && (pid.thresholdState === 'CriticalHigh' || !sensorOk);
+  // Oscilloscope SVG geometry (680 x 190)
+  const oscW = 680;
+  const oscH = 190;
+  const padL = 42;
+  const padR = 42;
+  const padT = 16;
+  const padB = 26;
+  const plotW = oscW - padL - padR;
+  const plotH = oscH - padT - padB;
+  const history = pidSim.history;
+  const count = Math.max(1, history.length);
+
+  const mapX = (idx: number) =>
+    count <= 1 ? padL : padL + (idx / (count - 1)) * plotW;
+  const mapTempY = (t: number) => {
+    const norm = Math.max(0, Math.min(1, (t - 20) / 80)); // 20..100 °C
+    return padT + (1 - norm) * plotH;
+  };
+  const mapPwmY = (p: number) => {
+    const norm = Math.max(0, Math.min(1, p / 100)); // 0..100 %
+    return padT + (1 - norm) * plotH;
+  };
+
+  const tempPoints = history.map((pt, i) => `${mapX(i).toFixed(1)},${mapTempY(pt.tempC).toFixed(1)}`).join(' ');
+  const targetY = mapTempY(targetTempC).toFixed(1);
+  const pwmLinePoints = history.map((pt, i) => `${mapX(i).toFixed(1)},${mapPwmY(pt.pwmPercent).toFixed(1)}`).join(' ');
+  const pwmAreaPath =
+    history.length > 0
+      ? `M ${mapX(0).toFixed(1)},${(padT + plotH).toFixed(1)} ` +
+        history.map((pt, i) => `L ${mapX(i).toFixed(1)},${mapPwmY(pt.pwmPercent).toFixed(1)}`).join(' ') +
+        ` L ${mapX(history.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+      : '';
+
+  const isBurstActive = loadWatts >= 90;
 
   return (
     <div className="wb-stack">
@@ -69,14 +167,28 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
         <div className="wb-chip-group">
           <label className="wb-slider-label">
             <span>
-              進氣溫度：{tempC} °C（目標 {state.pidParams.targetTempC} °C）
+              進氣溫度：{Math.round(effectiveTempC)} °C（目標 {targetTempC} °C）
             </span>
             <input
               type="range"
               min={20}
               max={95}
-              value={tempC}
-              onChange={(e) => dispatch({ type: 'SET_RAW_REG_TEMP', tempC: Number(e.target.value) })}
+              value={Math.round(effectiveTempC)}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                lastExternalTempRef.current = next;
+                dispatch({ type: 'SET_RAW_REG_TEMP', tempC: next });
+                setPidSim((prev) => ({
+                  ...prev,
+                  tempC: next,
+                  thresholdState: evaluateThresholdState(
+                    next,
+                    state.warningHighC,
+                    state.criticalHighC,
+                    sensorOk,
+                  ),
+                }));
+              }}
             />
           </label>
           {manualMode && (
@@ -91,6 +203,197 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
               />
             </label>
           )}
+        </div>
+      </div>
+
+      {/* Real-time PID Physics Oscilloscope */}
+      <div className="pid-osc-wrap">
+        <div className="pid-osc-header">
+          <div className="pid-osc-title">
+            即時 PID 波形示波器（離散熱模型 · 熱負載 {loadWatts} W · Tick #{pidSim.tick}）
+          </div>
+          <div className="pid-osc-legend">
+            <span className="pid-legend-chip">
+              <span className="pid-legend-swatch" style={{ background: stateColor }} />
+              Temp (°C)
+            </span>
+            <span className="pid-legend-chip">
+              <span className="pid-legend-swatch" style={{ background: '#9e5a0c' }} />
+              Target ({targetTempC} °C)
+            </span>
+            <span className="pid-legend-chip">
+              <span className="pid-legend-swatch" style={{ background: '#1f5ea8' }} />
+              PWM (%)
+            </span>
+          </div>
+        </div>
+
+        <div className="wb-chip-group">
+          <button
+            type="button"
+            className="wb-action-btn"
+            onClick={() => setIsPlaying((p) => !p)}
+          >
+            {isPlaying ? <Pause size={14} /> : <Play size={14} />}
+            <span>{isPlaying ? '暫停波形' : '播放波形'}</span>
+          </button>
+          <button
+            type="button"
+            className="wb-toggle"
+            onClick={() => setPidSim((prev) => stepThermalPid(prev, pidInput))}
+          >
+            <StepForward size={14} />
+            <span>單步推進 (+1s)</span>
+          </button>
+          <button
+            type="button"
+            className="wb-toggle"
+            onClick={() => setPidSim(generateInitialPidHistory(tempC, pidInput, 24))}
+          >
+            <RotateCcw size={14} />
+            <span>重置波形</span>
+          </button>
+          <button
+            type="button"
+            className={`wb-toggle ${isBurstActive ? 'is-active' : ''}`}
+            onClick={() =>
+              dispatch({
+                type: 'SET_PID_PARAMS',
+                params: { loadWatts: isBurstActive ? 60 : 100 },
+              })
+            }
+          >
+            <Flame size={14} />
+            <span>{isBurstActive ? '已注入 +40W 熱負載 (100W)' : '注入 +40W 熱負載突波'}</span>
+          </button>
+        </div>
+
+        <svg
+          viewBox={`0 0 ${oscW} ${oscH}`}
+          className="pid-osc-svg"
+          role="img"
+          aria-label="即時 PID 溫度與風扇 PWM 波形示波器"
+        >
+          {/* Grid lines */}
+          {[20, 40, 60, 80, 100].map((t) => {
+            const y = mapTempY(t);
+            return (
+              <g key={t}>
+                <line x1={padL} y1={y} x2={oscW - padR} y2={y} stroke="#ebe3d2" strokeWidth="1" />
+                <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="9" fill="#55637d">
+                  {t}°C
+                </text>
+              </g>
+            );
+          })}
+          {[0, 50, 100].map((p) => {
+            const y = mapPwmY(p);
+            return (
+              <text key={p} x={oscW - padR + 6} y={y + 3} textAnchor="start" fontSize="9" fill="#1f5ea8">
+                {p}%
+              </text>
+            );
+          })}
+
+          {/* PWM Area & Curve */}
+          {pwmAreaPath && <path d={pwmAreaPath} fill="rgba(31, 94, 168, 0.14)" />}
+          {pwmLinePoints && (
+            <polyline fill="none" stroke="#1f5ea8" strokeWidth="1.6" points={pwmLinePoints} />
+          )}
+
+          {/* Target dashed line */}
+          <line
+            x1={padL}
+            y1={targetY}
+            x2={oscW - padR}
+            y2={targetY}
+            stroke="#9e5a0c"
+            strokeWidth="1.4"
+            strokeDasharray="5 4"
+          />
+
+          {/* Temp curve */}
+          {tempPoints && (
+            <polyline fill="none" stroke={stateColor} strokeWidth="2.4" points={tempPoints} />
+          )}
+
+          <text x={padL} y={oscH - 6} fontSize="9" fill="#55637d">
+            過去 {history.length} 拍 (最近 60s 視窗)
+          </text>
+          <text x={oscW - padR} y={oscH - 6} textAnchor="end" fontSize="9" fontWeight="700" fill={stateColor}>
+            目前：{effectiveTempC.toFixed(1)} °C · {effectivePwm}% PWM
+          </text>
+        </svg>
+
+        <div className="pid-gains-grid">
+          <div className="pid-gain-card">
+            <label htmlFor="pid-kp">
+              <span>Kp (比例)</span>
+              <span>{kp.toFixed(1)}</span>
+            </label>
+            <input
+              id="pid-kp"
+              type="range"
+              min={0.5}
+              max={5}
+              step={0.1}
+              value={kp}
+              onChange={(e) =>
+                dispatch({ type: 'SET_PID_PARAMS', params: { kp: Number(e.target.value) } })
+              }
+            />
+          </div>
+          <div className="pid-gain-card">
+            <label htmlFor="pid-ki">
+              <span>Ki (積分)</span>
+              <span>{ki.toFixed(2)}</span>
+            </label>
+            <input
+              id="pid-ki"
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={ki}
+              onChange={(e) =>
+                dispatch({ type: 'SET_PID_PARAMS', params: { ki: Number(e.target.value) } })
+              }
+            />
+          </div>
+          <div className="pid-gain-card">
+            <label htmlFor="pid-kd">
+              <span>Kd (微分)</span>
+              <span>{kd.toFixed(1)}</span>
+            </label>
+            <input
+              id="pid-kd"
+              type="range"
+              min={0}
+              max={3}
+              step={0.1}
+              value={kd}
+              onChange={(e) =>
+                dispatch({ type: 'SET_PID_PARAMS', params: { kd: Number(e.target.value) } })
+              }
+            />
+          </div>
+          <div className="pid-gain-card">
+            <label htmlFor="pid-target">
+              <span>Target °C</span>
+              <span>{targetTempC} °C</span>
+            </label>
+            <input
+              id="pid-target"
+              type="range"
+              min={35}
+              max={65}
+              step={1}
+              value={targetTempC}
+              onChange={(e) =>
+                dispatch({ type: 'SET_PID_PARAMS', params: { targetTempC: Number(e.target.value) } })
+              }
+            />
+          </div>
         </div>
       </div>
 
@@ -197,14 +500,14 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
             dbus-sensors (hwmon)
           </text>
           <text x="274" y="177" textAnchor="middle" fontSize="9.2" fill="#55637d">
-            Sensor.Value · {sensorOk ? `${pid.tempC} °C` : 'NaN (ENXIO)'}
+            Sensor.Value · {sensorOk ? `${effectiveTempC.toFixed(1)} °C` : 'NaN (ENXIO)'}
           </text>
           <rect x="216" y="187" width="116" height="9" rx="4.5" fill="#e9dfc9" />
           {sensorOk && (
             <rect x="216" y="187" width={tempBarWidth} height="9" rx="4.5" fill={stateColor} />
           )}
           <text x="274" y="214" textAnchor="middle" fontSize="9.5" fontWeight="700" fill={stateColor}>
-            Threshold: {pid.thresholdState}
+            Threshold: {effectiveThreshold}
           </text>
 
           {/* Link 3 -> 4 */}
@@ -219,7 +522,7 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
             height="92"
             rx="10"
             fill={manualMode ? '#3b2b18' : '#24304a'}
-            stroke={manualMode ? '#f0b65a' : pid.thresholdState === 'Failsafe' ? '#fca5a5' : '#4d5f7d'}
+            stroke={manualMode ? '#f0b65a' : effectiveThreshold === 'Failsafe' ? '#fca5a5' : '#4d5f7d'}
             strokeWidth="2"
           />
           <text x="490" y="159" textAnchor="middle" fontSize="12" fontWeight="700" fill="#fffdf8">
@@ -241,9 +544,9 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
           <text x="490" y="214" textAnchor="middle" fontSize="9" fill="#f6eddd">
             {manualMode
               ? 'Manual Override (手動)'
-              : pid.thresholdState === 'Failsafe'
+              : effectiveThreshold === 'Failsafe'
                 ? 'Failsafe 100% 保護'
-                : `Error = ${pid.errorC} °C`}
+                : `Error = ${errorC} °C`}
           </text>
 
           {/* Link 4 -> 5 */}
@@ -291,10 +594,10 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
             <Thermometer size={16} />
             <span>dbus-sensors 狀態</span>
           </div>
-          <div className="metric-big">{sensorOk ? `${pid.tempC} °C` : 'NaN'}</div>
+          <div className="metric-big">{sensorOk ? `${effectiveTempC.toFixed(1)} °C` : 'NaN'}</div>
           <div className="wb-kv">
             <span>Threshold 狀態</span>
-            <code>{pid.thresholdState}</code>
+            <code>{effectiveThreshold}</code>
           </div>
         </div>
 
@@ -309,7 +612,7 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
             <code>
               {manualMode
                 ? 'Manual Override (Control.Mode.Manual=true)'
-                : pid.thresholdState === 'Failsafe'
+                : effectiveThreshold === 'Failsafe'
                   ? 'Failsafe (100%)'
                   : 'PID Closed-Loop'}
             </code>

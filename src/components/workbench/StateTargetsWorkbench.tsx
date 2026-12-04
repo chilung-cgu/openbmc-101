@@ -1,8 +1,10 @@
-import { Power, Cpu, RotateCcw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Power, Cpu, RotateCcw, Play, Pause, StepForward } from 'lucide-react';
 import type { StateTargetsConfig } from '../../types/curriculum';
 import { simulateAcPowerRestore } from '../../lib/simulators';
 import { useVirtualBmc } from '../../context/VirtualBmcContext';
 import { computeSoftOffService } from '../../lib/virtualBmc';
+import './workbench-v1.css';
 
 function formatShortUnit(unit: string): string {
   const map: Record<string, string> = {
@@ -14,12 +16,46 @@ function formatShortUnit(unit: string): string {
   return map[unit] ?? unit.replace(/\.service$|\.target$/, '');
 }
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export function StateTargetsWorkbench({ config: _config }: { config: StateTargetsConfig }) {
   const { state, dispatch } = useVirtualBmc();
   const policy = state.powerPolicy;
+  const targetCount = state.activeTargets.length;
+  const [playIndex, setPlayIndex] = useState<number>(Math.max(0, targetCount - 1));
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+
+  // Reset playIndex to end when activeTargets list changes
+  useEffect(() => {
+    setPlayIndex(Math.max(0, state.activeTargets.length - 1));
+    setIsPlaying(false);
+  }, [state.activeTargets]);
+
+  useEffect(() => {
+    if (!isPlaying || targetCount <= 1) return;
+    const id = setInterval(() => {
+      setPlayIndex((prev) => {
+        if (prev >= targetCount - 1) {
+          setIsPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 750);
+    return () => clearInterval(id);
+  }, [isPlaying, targetCount]);
 
   const runAction = (action: 'PowerOn' | 'GracefulShutdown' | 'ForceOff' | 'HostQuiesce') => {
     dispatch({ type: 'TRIGGER_HOST_TRANSITION', action });
+    if (!prefersReducedMotion()) {
+      setPlayIndex(0);
+      setIsPlaying(true);
+    }
   };
 
   const runApr = () => {
@@ -42,6 +78,30 @@ export function StateTargetsWorkbench({ config: _config }: { config: StateTarget
     });
   };
 
+  const toggleSoftOffPriority = () => {
+    const nextInstalled = !state.pldmSoftOffInstalled;
+    dispatch({ type: 'SET_PLDM_SOFTOFF_INSTALLED', installed: nextInstalled });
+    const hasSoftOff =
+      state.activeTargets.includes('pldmSoftPowerOff.service') ||
+      state.activeTargets.includes('xyz.openbmc_project.Ipmi.Internal.SoftPowerOff.service');
+    if (hasSoftOff) {
+      const replacement = nextInstalled
+        ? 'pldmSoftPowerOff.service'
+        : 'xyz.openbmc_project.Ipmi.Internal.SoftPowerOff.service';
+      dispatch({
+        type: 'PATCH_STATE',
+        patch: {
+          activeTargets: state.activeTargets.map((t) =>
+            t === 'pldmSoftPowerOff.service' ||
+            t === 'xyz.openbmc_project.Ipmi.Internal.SoftPowerOff.service'
+              ? replacement
+              : t,
+          ),
+        },
+      });
+    }
+  };
+
   const isChassisOn = state.chassisState === 'On';
   const isHostRunning = state.hostState === 'Running';
   const isQuiesced = state.hostState === 'Quiesced';
@@ -50,6 +110,7 @@ export function StateTargetsWorkbench({ config: _config }: { config: StateTarget
     state.activeTargets.includes('pldmSoftPowerOff.service') ||
     state.activeTargets.includes('xyz.openbmc_project.Ipmi.Internal.SoftPowerOff.service');
   const lastTarget = state.activeTargets[state.activeTargets.length - 1] ?? 'Done';
+  const currentUnit = state.activeTargets[playIndex] ?? lastTarget;
 
   return (
     <div className="wb-stack">
@@ -103,6 +164,69 @@ export function StateTargetsWorkbench({ config: _config }: { config: StateTarget
           </button>
         </div>
       </div>
+
+      {/* Timeline Playback + PLDM/IPMI SoftOff Priority */}
+      <div className="wb-timeline-bar">
+        <div className="wb-chip-group">
+          <button
+            type="button"
+            className="wb-action-btn"
+            onClick={() => {
+              if (playIndex >= targetCount - 1) {
+                setPlayIndex(0);
+              }
+              setIsPlaying((p) => !p);
+            }}
+            disabled={targetCount <= 1}
+          >
+            {isPlaying ? <Pause size={14} /> : <Play size={14} />}
+            <span>{isPlaying ? '暫停' : '逐步播放'}</span>
+          </button>
+          <button
+            type="button"
+            className="wb-toggle"
+            onClick={() => setPlayIndex((i) => Math.min(targetCount - 1, i + 1))}
+            disabled={playIndex >= targetCount - 1}
+          >
+            <StepForward size={14} />
+            <span>單步推進</span>
+          </button>
+          <button
+            type="button"
+            className="wb-toggle"
+            onClick={() => {
+              setIsPlaying(false);
+              setPlayIndex(0);
+            }}
+          >
+            <RotateCcw size={14} />
+            <span>重播</span>
+          </button>
+        </div>
+
+        <div className="wb-chip-group">
+          <button
+            type="button"
+            className={`wb-toggle ${state.pldmSoftOffInstalled ? 'is-active' : ''}`}
+            onClick={toggleSoftOffPriority}
+          >
+            pldmSoftPowerOff.service：{state.pldmSoftOffInstalled ? '已安裝 → 優先走 PLDM' : '已移除 → 退回 IPMI'}
+          </button>
+        </div>
+
+        <span className="wb-timeline-meta">
+          執行節點 {playIndex + 1}/{Math.max(1, targetCount)}：{formatShortUnit(currentUnit)}
+        </span>
+      </div>
+
+      {isSoftOff && (
+        <div className="wb-status-banner is-ok">
+          <span>
+            軟關機優先序：<code>ConditionPathExists=!/lib/systemd/system/pldmSoftPowerOff.service</code> → 目前採用{' '}
+            <code>{softOffSvc}</code>
+          </span>
+        </div>
+      )}
 
       <div className="lab-mat">
         <svg
@@ -186,7 +310,16 @@ export function StateTargetsWorkbench({ config: _config }: { config: StateTarget
           <path d="M 472 57 L 502 57" stroke="#1f5ea8" strokeWidth="2" markerEnd="url(#state-arrow)" />
 
           {/* systemd Target Chain (Bottom Row) */}
-          <rect x="28" y="128" width="210" height="78" rx="10" fill="#24304a" stroke="#4d5f7d" strokeWidth="1.8" />
+          <rect
+            x="28"
+            y="128"
+            width="210"
+            height="78"
+            rx="10"
+            fill="#24304a"
+            stroke={playIndex === 0 ? '#8ce9b5' : '#4d5f7d'}
+            strokeWidth={playIndex === 0 ? 2.6 : 1.8}
+          />
           <text x="133" y="153" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#a8c3ea">
             Chassis Target
           </text>
@@ -204,8 +337,8 @@ export function StateTargetsWorkbench({ config: _config }: { config: StateTarget
             height="78"
             rx="10"
             fill={isQuiesced ? '#612222' : '#24304a'}
-            stroke={isQuiesced ? '#fca5a5' : '#4d5f7d'}
-            strokeWidth="1.8"
+            stroke={playIndex > 0 && playIndex < targetCount - 1 ? '#8ce9b5' : isQuiesced ? '#fca5a5' : '#4d5f7d'}
+            strokeWidth={playIndex > 0 && playIndex < targetCount - 1 ? 2.6 : 1.8}
           />
           <text x="383" y="153" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#a8c3ea">
             Host Target
@@ -227,8 +360,8 @@ export function StateTargetsWorkbench({ config: _config }: { config: StateTarget
             height="78"
             rx="10"
             fill={isSoftOff ? '#1d5444' : isQuiesced ? '#612222' : '#2e3c54'}
-            stroke={isSoftOff ? '#4fd1a5' : '#4d5f7d'}
-            strokeWidth="1.8"
+            stroke={playIndex === targetCount - 1 ? '#8ce9b5' : isSoftOff ? '#4fd1a5' : '#4d5f7d'}
+            strokeWidth={playIndex === targetCount - 1 ? 2.6 : 1.8}
           />
           <text x="620" y="153" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#c6d3e6">
             {isSoftOff ? 'Soft Power Off' : isQuiesced ? '保護措施' : '終點節點'}
@@ -273,8 +406,11 @@ export function StateTargetsWorkbench({ config: _config }: { config: StateTarget
             <span>systemd Target 串聯順序</span>
           </div>
           <ol className="wb-step-trace">
-            {state.activeTargets.map((target) => (
-              <li key={target} className="is-pass">
+            {state.activeTargets.map((target, idx) => (
+              <li
+                key={target}
+                className={idx === playIndex ? 'is-current' : idx < playIndex ? 'is-pass' : ''}
+              >
                 <code>{target}</code>
               </li>
             ))}
