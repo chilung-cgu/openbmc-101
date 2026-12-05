@@ -38,6 +38,7 @@ interface RepoNodeData extends Record<string, unknown> {
   prefix: string;
   basename: string;
   subLabel: string;
+  subLabelFull: string;
   isSelected: boolean;
   isConnected: boolean;
   isDimmed: boolean;
@@ -101,7 +102,9 @@ function RepoNode({ data }: NodeProps<RepoNodeType>) {
 
       {data.prefix && <div className="cross-repo-node-prefix">{data.prefix}</div>}
       <div className="cross-repo-node-title">{data.basename}</div>
-      <div className="cross-repo-node-sub">{data.subLabel}</div>
+      <div className="cross-repo-node-sub" title={data.subLabelFull}>
+        {data.subLabel}
+      </div>
 
       <Handle id="bottom" type="source" position={Position.Bottom} className="cross-repo-handle" />
       <Handle id="bottom-tgt" type="target" position={Position.Bottom} className="cross-repo-handle" />
@@ -144,7 +147,7 @@ function ProtocolEdge({ id, data, markerEnd }: EdgeProps<ProtocolEdgeType>) {
           style={{
             position: 'absolute',
             transform: `translate(-50%, -50%) translate(${pillCx}px, ${pillCy}px)`,
-            width: `${data.pillW}px`,
+            minWidth: `${data.pillW}px`,
             minHeight: `${data.pillH}px`,
             pointerEvents: 'all',
           }}
@@ -214,14 +217,20 @@ function CrossRepoFlowCanvas({
 
   useEffect(() => {
     if (!layout) return;
-    const timer = window.setTimeout(() => {
-      fitView({ padding: 0.14, duration: 200 });
-    }, 30);
-    return () => window.clearTimeout(timer);
+    let timer = 0;
+    const raf = window.requestAnimationFrame(() => {
+      timer = window.setTimeout(() => {
+        fitView({ padding: 0.1, duration: 180 });
+      }, 40);
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      if (timer) window.clearTimeout(timer);
+    };
   }, [layout, fitView]);
 
   const handleResetView = useCallback(() => {
-    fitView({ padding: 0.14, duration: 220 });
+    fitView({ padding: 0.1, duration: 220 });
   }, [fitView]);
 
   const handleRelayout = useCallback(() => {
@@ -287,7 +296,8 @@ function CrossRepoFlowCanvas({
           repoId: node.id,
           prefix: node.prefix,
           basename: node.basename,
-          subLabel: node.meta.runtimeChain?.systemdService ?? node.meta.layerLabel,
+          subLabel: node.subLabel,
+          subLabelFull: node.meta.runtimeChain?.systemdService ?? node.meta.layerLabel,
           isSelected,
           isConnected,
           isDimmed,
@@ -310,7 +320,7 @@ function CrossRepoFlowCanvas({
           width: 16,
           height: 16,
         },
-        zIndex: isHighlighted ? 20 : 5,
+        zIndex: isHighlighted ? 4 : 2,
         data: {
           edgeIndex: el.index,
           from: el.edge.from,
@@ -360,9 +370,10 @@ function CrossRepoFlowCanvas({
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
           fitView
-          fitViewOptions={{ padding: 0.14 }}
-          minZoom={0.35}
+          fitViewOptions={{ padding: 0.1 }}
+          minZoom={0.3}
           maxZoom={1.75}
+          nodesDraggable={false}
           nodesConnectable={false}
           proOptions={{ hideAttribution: true }}
           onEdgeClick={(_event, edge) => {

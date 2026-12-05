@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Fan, Flame, Pause, Play, RotateCcw, StepForward, Thermometer } from 'lucide-react';
 import type { SensorPidConfig } from '../../types/curriculum';
 import { useVirtualBmc } from '../../context/VirtualBmcContext';
-import { isInletTempOnline } from '../../lib/virtualBmc';
+import { isFruDetected, isInletTempOnline } from '../../lib/virtualBmc';
 import {
   evaluateThresholdState,
   generateInitialPidHistory,
@@ -29,6 +29,7 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
   const manualPwm = state.manualPwm;
   const { kp, ki, kd, targetTempC, loadWatts } = state.pidParams;
 
+  const fruDetected = isFruDetected(state);
   const sensorOk = isInletTempOnline(state);
 
   const pidInput: PidStepInput = useMemo(
@@ -425,8 +426,8 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
             width="136"
             height="72"
             rx="10"
-            fill={fruPresent ? '#fffdf8' : '#fbeaea'}
-            stroke={fruPresent ? '#167c5c' : '#b23434'}
+            fill={fruDetected ? '#fffdf8' : '#fbeaea'}
+            stroke={fruDetected ? '#167c5c' : '#b23434'}
             strokeWidth="2"
           />
           <text x="90" y="52" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#24304a">
@@ -441,17 +442,21 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
             textAnchor="middle"
             fontSize="9.5"
             fontWeight="700"
-            fill={fruPresent ? '#167c5c' : '#b23434'}
+            fill={fruDetected ? '#167c5c' : '#b23434'}
           >
-            {fruPresent ? 'Present · 已掃描' : 'Removed · 失聯'}
+            {fruDetected
+              ? 'Present · 已掃描'
+              : fruPresent && state.blacklistedBuses.includes(2)
+                ? 'Bus 2 黑名單阻斷'
+                : 'Removed · 失聯'}
           </text>
 
           {/* Link 1 -> 2 */}
           <path
             d="M 158 64 L 194 64"
-            stroke={fruPresent ? '#1f5ea8' : '#c7b8a1'}
+            stroke={fruDetected ? '#1f5ea8' : '#c7b8a1'}
             strokeWidth="2.2"
-            strokeDasharray={fruPresent ? undefined : '4 3'}
+            strokeDasharray={fruDetected ? undefined : '4 3'}
             markerEnd="url(#pid-arrow)"
           />
 
@@ -462,8 +467,8 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
             width="148"
             height="72"
             rx="10"
-            fill={fruPresent ? '#e7f0fc' : '#f0ece4'}
-            stroke={fruPresent ? '#1f5ea8' : '#b7a585'}
+            fill={fruDetected ? '#e7f0fc' : '#f0ece4'}
+            stroke={fruDetected ? '#1f5ea8' : '#b7a585'}
             strokeWidth="2"
           />
           <text x="274" y="52" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#173d6e">
@@ -473,15 +478,15 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
             JSON Probe 組態
           </text>
           <text x="274" y="87" textAnchor="middle" fontSize="9" fontWeight="700" fill="#1f5ea8">
-            {fruPresent ? 'Configuration.* 上線' : '組態未發布'}
+            {fruDetected ? 'Configuration.* 上線' : '組態未發布'}
           </text>
 
           {/* Link 2 -> 3 */}
           <path
             d="M 274 100 L 274 134"
-            stroke={fruPresent ? '#1f5ea8' : '#c7b8a1'}
+            stroke={fruDetected ? '#1f5ea8' : '#c7b8a1'}
             strokeWidth="2.2"
-            strokeDasharray={fruPresent ? undefined : '4 3'}
+            strokeDasharray={fruDetected ? undefined : '4 3'}
             markerEnd="url(#pid-arrow)"
           />
 

@@ -220,8 +220,39 @@ function wrapProtocolHopLabelForTest(text: string, fontSize: number, maxWidth: n
   return [clampLine(rawA), clampLine(rawB)];
 }
 
+function segmentIntersectsRect(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  r: { x: number; y: number; w: number; h: number },
+): boolean {
+  // Liang-Barsky / parametric slab intersection for segment vs closed rect
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let t0 = 0;
+  let t1 = 1;
+  const p = [-dx, dx, -dy, dy];
+  const q = [x1 - r.x, r.x + r.w - x1, y1 - r.y, r.y + r.h - y1];
+  for (let k = 0; k < 4; k++) {
+    if (Math.abs(p[k]) < 1e-9) {
+      if (q[k] < 0) return false;
+    } else {
+      const t = q[k] / p[k];
+      if (p[k] < 0) {
+        if (t > t1) return false;
+        if (t > t0) t0 = t;
+      } else {
+        if (t < t0) return false;
+        if (t < t1) t1 = t;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
 describe('ELK CrossRepoGraph Collision-Free Geometry Across All 28 Lessons', () => {
-  it('guarantees zero node/group/pill overlaps, strict layer containment, and bidirectional pill separation', async () => {
+  it('guarantees zero node/group/pill overlaps, zero edge-over-block crossings, and bidirectional pill separation', async () => {
     for (const lesson of LESSONS) {
       const layout = await computeElkCrossRepoLayout(
         lesson.crossRepoGraph.involvedRepoIds,
@@ -262,9 +293,9 @@ describe('ELK CrossRepoGraph Collision-Free Geometry Across All 28 Lessons', () 
         }
 
         expect(
-          estimateTextWidth(a.basename, 12.5),
+          estimateTextWidth(a.basename, 13.5),
           `${lesson.id} node ${a.id} basename fits`,
-        ).toBeLessThanOrEqual(a.w - 20);
+        ).toBeLessThanOrEqual(a.w - 24);
 
         for (let j = i + 1; j < layout.nodes.length; j++) {
           const b = layout.nodes[j];
@@ -272,7 +303,14 @@ describe('ELK CrossRepoGraph Collision-Free Geometry Across All 28 Lessons', () 
         }
       }
 
-      // 3. Zero pill-to-node and pill-to-pill overlaps; bidirectional pills separated >= 20px
+      // 3. Zero pill-to-node, pill-to-badge, and pill-to-pill overlaps; edge segments avoid all non-endpoint blocks and badges
+      const headerBadgeRects = layout.layerGroups.map((g) => ({
+        x: g.x + 10,
+        y: g.y + 6,
+        w: g.headerBadgeW + 12,
+        h: 30,
+      }));
+
       for (let i = 0; i < layout.edges.length; i++) {
         const ea = layout.edges[i];
         const pa = { x: ea.pillX, y: ea.pillY, w: ea.pillW, h: ea.pillH };
@@ -281,11 +319,49 @@ describe('ELK CrossRepoGraph Collision-Free Geometry Across All 28 Lessons', () 
         expect(pa.x + pa.w, `${lesson.id} pill ${i} right`).toBeLessThanOrEqual(layout.width);
         expect(pa.y + pa.h, `${lesson.id} pill ${i} bottom`).toBeLessThanOrEqual(layout.height);
 
+        for (const line of ea.lines) {
+          expect(
+            estimateTextWidth(line, 11),
+            `${lesson.id} edge pill line "${line}" fits`,
+          ).toBeLessThanOrEqual(ea.pillW - 18);
+        }
+
         for (const node of layout.nodes) {
           expect(
             rectsOverlap(pa, node),
             `${lesson.id} pill ${ea.edge.protocol} overlaps node ${node.id}`,
           ).toBe(false);
+        }
+
+        for (const badge of headerBadgeRects) {
+          expect(
+            rectsOverlap(pa, badge),
+            `${lesson.id} pill ${ea.edge.protocol} overlaps layer header badge`,
+          ).toBe(false);
+        }
+
+        // Verify every waypoint segment has ZERO intersections with non-endpoint nodes or layer header badges
+        for (let s = 0; s < ea.waypoints.length - 1; s++) {
+          const p0 = ea.waypoints[s];
+          const p1 = ea.waypoints[s + 1];
+
+          for (const node of layout.nodes) {
+            const isStartAttachment = s === 0 && node.id === ea.edge.from;
+            const isEndAttachment = s === ea.waypoints.length - 2 && node.id === ea.edge.to;
+            if (isStartAttachment || isEndAttachment) continue;
+
+            expect(
+              segmentIntersectsRect(p0.x, p0.y, p1.x, p1.y, node),
+              `${lesson.id} edge ${ea.edge.from}->${ea.edge.to} segment ${s} crosses block ${node.id}`,
+            ).toBe(false);
+          }
+
+          for (const badge of headerBadgeRects) {
+            expect(
+              segmentIntersectsRect(p0.x, p0.y, p1.x, p1.y, badge),
+              `${lesson.id} edge ${ea.edge.from}->${ea.edge.to} segment ${s} crosses layer header badge`,
+            ).toBe(false);
+          }
         }
 
         for (let j = i + 1; j < layout.edges.length; j++) {

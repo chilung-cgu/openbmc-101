@@ -3,6 +3,11 @@ import { CORE_REPOS } from '../data/repos';
 import type { CoreRepoId, CoreRepoMeta, CrossRepoEdge, LayerId } from '../types/curriculum';
 import { estimateTextWidth } from './graphLayout';
 
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
 export interface ElkLayerGroupRect {
   id: string;
   layer: LayerId;
@@ -20,7 +25,10 @@ export interface ElkRepoNodeBox {
   meta: CoreRepoMeta;
   prefix: string;
   basename: string;
+  subLabel: string;
   layer: LayerId;
+  col: number;
+  layerCount: number;
   x: number;
   y: number;
   w: number;
@@ -42,6 +50,7 @@ export interface ElkEdgeLayout {
   cy: number;
   ex: number;
   ey: number;
+  waypoints: Point2D[];
   pathD: string;
   anchorX: number;
   anchorY: number;
@@ -68,6 +77,8 @@ interface Rect {
   h: number;
 }
 
+type Side = 'top' | 'bottom' | 'left' | 'right';
+
 const LAYER_SEQUENCE: LayerId[] = ['interfaces', 'daemons', 'dbus', 'bsp'];
 
 const LAYER_LABELS: Record<LayerId, string> = {
@@ -77,17 +88,25 @@ const LAYER_LABELS: Record<LayerId, string> = {
   bsp: '建置與底層 BSP',
 };
 
-const NODE_HEIGHT = 84;
-const LAYER_HEADER_H = 44;
-const LAYER_SIDE_PAD = 32;
-const LAYER_BOTTOM_PAD = 24;
-const NODE_GAP_X = 64;
-const LAYER_GAP_Y = 104;
+const NODE_HEIGHT = 88;
+const LAYER_HEADER_H = 48;
+const LAYER_SIDE_PAD = 36;
+const LAYER_BOTTOM_PAD = 26;
+const NODE_GAP_X = 72;
+const LAYER_GAP_Y = 128;
+const OUTER_CORRIDOR_MARGIN = 190;
 
 const elk = new ELK();
 
+export function formatRepoSubLabel(meta: CoreRepoMeta): string {
+  const raw = meta.runtimeChain?.systemdService;
+  if (!raw) return meta.layerLabel;
+  if (raw.length <= 24) return raw;
+  return raw.replace(/^xyz\.openbmc_project\./, '').replace(/\.service$/, '');
+}
+
 function wrapProtocolLabel(label: string, maxSingleWidth: number): string[] {
-  if (estimateTextWidth(label, 10.5) <= maxSingleWidth) {
+  if (estimateTextWidth(label, 11) * 1.1 <= maxSingleWidth) {
     return [label];
   }
   const mid = Math.floor(label.length / 2);
@@ -95,11 +114,11 @@ function wrapProtocolLabel(label: string, maxSingleWidth: number): string[] {
   let bestDist = Infinity;
   for (let i = 2; i < label.length - 2; i++) {
     const ch = label[i];
-    if (ch === '/' || ch === ' ' || ch === '.') {
+    if (ch === '/' || ch === ' ' || ch === '.' || ch === '_') {
       const dist = Math.abs(i - mid);
       if (dist < bestDist) {
         bestDist = dist;
-        bestSplit = ch === '/' ? i + 1 : i;
+        bestSplit = ch === '/' || ch === '_' ? i + 1 : i;
       }
     }
   }
@@ -113,20 +132,67 @@ function wrapProtocolLabel(label: string, maxSingleWidth: number): string[] {
   return [label.slice(0, mid).trim(), label.slice(mid).trim()];
 }
 
-function evalQuadBezier(
-  p0x: number,
-  p0y: number,
-  cx: number,
-  cy: number,
-  p2x: number,
-  p2y: number,
-  t: number,
-): { x: number; y: number } {
-  const mt = 1 - t;
-  return {
-    x: mt * mt * p0x + 2 * mt * t * cx + t * t * p2x,
-    y: mt * mt * p0y + 2 * mt * t * cy + t * t * p2y,
-  };
+export function buildRoundedOrthogonalPath(waypoints: Point2D[], radius = 10): string {
+  if (waypoints.length === 0) return '';
+  if (waypoints.length === 1) {
+    return `M ${waypoints[0].x.toFixed(1)} ${waypoints[0].y.toFixed(1)}`;
+  }
+
+  // Deduplicate consecutive identical points
+  const pts: Point2D[] = [waypoints[0]];
+  for (let i = 1; i < waypoints.length; i++) {
+    const prev = pts[pts.length - 1];
+    const cur = waypoints[i];
+    if (Math.hypot(cur.x - prev.x, cur.y - prev.y) > 0.5) {
+      pts.push(cur);
+    }
+  }
+  if (pts.length <= 2) {
+    return pts
+      .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+      .join(' ');
+  }
+
+  const cmds: string[] = [`M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`];
+
+  for (let i = 1; i < pts.length - 1; i++) {
+    const pPrev = pts[i - 1];
+    const pCurr = pts[i];
+    const pNext = pts[i + 1];
+
+    const v1x = pCurr.x - pPrev.x;
+    const v1y = pCurr.y - pPrev.y;
+    const v2x = pNext.x - pCurr.x;
+    const v2y = pNext.y - pCurr.y;
+
+    const len1 = Math.hypot(v1x, v1y);
+    const len2 = Math.hypot(v2x, v2y);
+
+    if (len1 < 1 || len2 < 1) {
+      cmds.push(`L ${pCurr.x.toFixed(1)} ${pCurr.y.toFixed(1)}`);
+      continue;
+    }
+
+    // Collinear check
+    const cross = Math.abs(v1x * v2y - v1y * v2x);
+    if (cross < 1e-3) {
+      cmds.push(`L ${pCurr.x.toFixed(1)} ${pCurr.y.toFixed(1)}`);
+      continue;
+    }
+
+    const r = Math.min(radius, len1 * 0.42, len2 * 0.42);
+    const inX = pCurr.x - (v1x / len1) * r;
+    const inY = pCurr.y - (v1y / len1) * r;
+    const outX = pCurr.x + (v2x / len2) * r;
+    const outY = pCurr.y + (v2y / len2) * r;
+
+    cmds.push(`L ${inX.toFixed(1)} ${inY.toFixed(1)}`);
+    cmds.push(`Q ${pCurr.x.toFixed(1)} ${pCurr.y.toFixed(1)} ${outX.toFixed(1)} ${outY.toFixed(1)}`);
+  }
+
+  const last = pts[pts.length - 1];
+  cmds.push(`L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`);
+  return cmds.join(' ');
 }
 
 function rectsOverlapWithPad(a: Rect, b: Rect, pad: number): boolean {
@@ -134,6 +200,25 @@ function rectsOverlapWithPad(a: Rect, b: Rect, pad: number): boolean {
     Math.min(a.x + a.w, b.x + b.w + pad) - Math.max(a.x, b.x - pad) > 0 &&
     Math.min(a.y + a.h, b.y + b.h + pad) - Math.max(a.y, b.y - pad) > 0
   );
+}
+
+interface PendingEdgeRoute {
+  index: number;
+  edge: CrossRepoEdge;
+  src: ElkRepoNodeBox;
+  dst: ElkRepoNodeBox;
+  srcLayerIdx: number;
+  dstLayerIdx: number;
+  pairKey: string;
+  pairPos: number;
+  isMultiPair: boolean;
+  offsetSign: number;
+  offsetMagnitude: number;
+  sourceSide: Side;
+  targetSide: Side;
+  routeKind: 'same-layer' | 'adjacent-layer' | 'skip-layer';
+  sameLayerDir: -1 | 1;
+  bypassSide: 'left' | 'right';
 }
 
 export async function computeElkCrossRepoLayout(
@@ -156,14 +241,21 @@ export async function computeElkCrossRepoLayout(
   presentLayers.forEach((layer, idx) => layerIndexMap.set(layer, idx));
 
   const nodeWidths = new Map<CoreRepoId, number>();
+  const nodeSubLabels = new Map<CoreRepoId, string>();
   for (const id of uniqueIds) {
     const meta = CORE_REPOS[id];
     const basename = meta.name.replace(/^openbmc\//, '');
-    const w = Math.max(224, Math.ceil(estimateTextWidth(basename, 12.5)) + 44);
+    const subLabel = formatRepoSubLabel(meta);
+    nodeSubLabels.set(id, subLabel);
+    const w = Math.max(
+      248,
+      Math.ceil(estimateTextWidth(basename, 13.5) * 1.12) + 48,
+      Math.ceil(estimateTextWidth(subLabel, 11) * 1.08) + 36,
+    );
     nodeWidths.set(id, w);
   }
 
-  // Run ELK layered layout per layer subgraph to order nodes cleanly within each layer
+  // Order nodes cleanly within each layer using ELK
   const orderedByLayer = new Map<LayerId, CoreRepoId[]>();
   for (const layer of presentLayers) {
     const ids = byLayer.get(layer) ?? [];
@@ -186,7 +278,7 @@ export async function computeElkCrossRepoLayout(
       },
       children: ids.map((id) => ({
         id,
-        width: nodeWidths.get(id) ?? 224,
+        width: nodeWidths.get(id) ?? 248,
         height: NODE_HEIGHT,
       })),
       edges: intraEdges.map(({ e, idx }) => ({
@@ -204,27 +296,26 @@ export async function computeElkCrossRepoLayout(
     );
   }
 
-  // Compute layer group widths and overall canvas width
   const groupDimensions = presentLayers.map((layer) => {
     const ids = orderedByLayer.get(layer) ?? [];
     const nodesRowW =
-      ids.reduce((acc, id) => acc + (nodeWidths.get(id) ?? 224), 0) +
+      ids.reduce((acc, id) => acc + (nodeWidths.get(id) ?? 248), 0) +
       Math.max(0, ids.length - 1) * NODE_GAP_X;
     const label = LAYER_LABELS[layer];
-    const headerBadgeW = Math.max(160, Math.ceil(estimateTextWidth(label, 11)) + 28);
+    const headerBadgeW = Math.max(168, Math.ceil(estimateTextWidth(label, 11.5) * 1.08) + 30);
     const w = Math.max(nodesRowW + LAYER_SIDE_PAD * 2, headerBadgeW + LAYER_SIDE_PAD * 2);
     const h = LAYER_HEADER_H + NODE_HEIGHT + LAYER_BOTTOM_PAD;
     return { layer, ids, label, headerBadgeW, w, h, nodesRowW };
   });
 
   const maxGroupW = groupDimensions.reduce((m, g) => Math.max(m, g.w), 0);
-  const canvasWidth = Math.max(880, maxGroupW + 64);
+  const canvasWidth = Math.max(960, maxGroupW + OUTER_CORRIDOR_MARGIN * 2);
 
   const layerGroups: ElkLayerGroupRect[] = [];
   const nodes: ElkRepoNodeBox[] = [];
   const nodeMap = new Map<CoreRepoId, ElkRepoNodeBox>();
 
-  let curY = 28;
+  let curY = 48;
   for (const gd of groupDimensions) {
     const groupX = Math.round((canvasWidth - gd.w) / 2);
     const groupRect: ElkLayerGroupRect = {
@@ -243,15 +334,18 @@ export async function computeElkCrossRepoLayout(
     let curX = groupX + Math.round((gd.w - gd.nodesRowW) / 2);
     const nodeY = curY + LAYER_HEADER_H;
 
-    for (const id of gd.ids) {
+    gd.ids.forEach((id, colIdx) => {
       const meta = CORE_REPOS[id];
-      const w = nodeWidths.get(id) ?? 224;
+      const w = nodeWidths.get(id) ?? 248;
       const box: ElkRepoNodeBox = {
         id,
         meta,
         prefix: meta.name.startsWith('openbmc/') ? 'openbmc/' : '',
         basename: meta.name.replace(/^openbmc\//, ''),
+        subLabel: nodeSubLabels.get(id) ?? meta.layerLabel,
         layer: gd.layer,
+        col: colIdx,
+        layerCount: gd.ids.length,
         x: curX,
         y: nodeY,
         w,
@@ -260,12 +354,24 @@ export async function computeElkCrossRepoLayout(
       nodes.push(box);
       nodeMap.set(id, box);
       curX += w + NODE_GAP_X;
-    }
+    });
 
     curY += gd.h + LAYER_GAP_Y;
   }
 
-  // Group edges by undirected pair for bidirectional / parallel edge separation
+  const headerBadgeRects: Rect[] = layerGroups.map((g) => ({
+    x: g.x + 10,
+    y: g.y + 6,
+    w: g.headerBadgeW + 12,
+    h: 30,
+  }));
+  const headerBadgeByLayer = new Map<LayerId, Rect>();
+  layerGroups.forEach((g, idx) => headerBadgeByLayer.set(g.layer, headerBadgeRects[idx]));
+
+  const minGroupX = Math.min(...layerGroups.map((g) => g.x));
+  const maxGroupRight = Math.max(...layerGroups.map((g) => g.x + g.w));
+
+  // Group edges by unordered pair to separate bidirectional / parallel edges
   const pairGroups = new Map<string, number[]>();
   edges.forEach((edge, idx) => {
     const key = [edge.from, edge.to].sort().join('::');
@@ -274,160 +380,384 @@ export async function computeElkCrossRepoLayout(
     pairGroups.set(key, list);
   });
 
-  const outCountBySource = new Map<CoreRepoId, number>();
-  const outSeenBySource = new Map<CoreRepoId, number>();
-  for (const e of edges) {
-    outCountBySource.set(e.from, (outCountBySource.get(e.from) ?? 0) + 1);
-  }
-
-  let sameLayerCounter = 0;
-  const edgeLayouts: ElkEdgeLayout[] = [];
+  // Pass 1: Classify every edge's route geometry and handles
+  const pendingEdges: PendingEdgeRoute[] = [];
+  let sameLayerMidCounter = 0;
 
   edges.forEach((edge, index) => {
     const src = nodeMap.get(edge.from);
     const dst = nodeMap.get(edge.to);
     if (!src || !dst) return;
 
+    const srcLayerIdx = layerIndexMap.get(src.layer) ?? 0;
+    const dstLayerIdx = layerIndexMap.get(dst.layer) ?? 0;
+
     const pairKey = [edge.from, edge.to].sort().join('::');
     const pairMembers = pairGroups.get(pairKey) ?? [index];
     const pairPos = pairMembers.indexOf(index);
     const isMultiPair = pairMembers.length >= 2;
+    const offsetSign = isMultiPair ? (pairPos % 2 === 0 ? -1 : 1) : 0;
+    const offsetMagnitude = isMultiPair ? 36 + Math.floor(pairPos / 2) * 28 : 0;
 
-    let offsetSign = 0;
-    let offsetMagnitude = 0;
-    if (isMultiPair) {
-      offsetSign = pairPos % 2 === 0 ? -1 : 1;
-      offsetMagnitude = 40 + Math.floor(pairPos / 2) * 30;
-    }
-
-    const srcTotal = outCountBySource.get(edge.from) ?? 1;
-    const srcIdx = outSeenBySource.get(edge.from) ?? 0;
-    outSeenBySource.set(edge.from, srcIdx + 1);
-    const fanShift = (srcIdx - (srcTotal - 1) / 2) * 16;
-
-    const srcLayerIdx = layerIndexMap.get(src.layer) ?? 0;
-    const dstLayerIdx = layerIndexMap.get(dst.layer) ?? 0;
-
-    let sourceHandle: ElkEdgeLayout['sourceHandle'] = 'bottom';
-    let targetHandle: ElkEdgeLayout['targetHandle'] = 'top';
-    let sx = src.x + src.w / 2;
-    let sy = src.y + src.h;
-    let ex = dst.x + dst.w / 2;
-    let ey = dst.y;
-    let cx = (sx + ex) / 2;
-    let cy = (sy + ey) / 2;
-    let tMid = 0.5;
+    let routeKind: PendingEdgeRoute['routeKind'] = 'adjacent-layer';
+    let sameLayerDir: -1 | 1 = -1;
+    let bypassSide: 'left' | 'right' = 'left';
+    let sourceSide: Side = 'bottom';
+    let targetSide: Side = 'top';
 
     if (srcLayerIdx === dstLayerIdx) {
-      // Same-layer edge: arc above or below the row so intermediate nodes are never crossed
-      const dir = isMultiPair
-        ? offsetSign
-        : sameLayerCounter++ % 2 === 0
-          ? -1
-          : 1;
-      if (!isMultiPair) {
-        offsetSign = dir;
-        offsetMagnitude = 36;
-      }
-
-      if (dir < 0) {
-        sourceHandle = 'top';
-        targetHandle = 'top';
-        sx = src.x + src.w / 2 + fanShift;
-        sy = src.y;
-        ex = dst.x + dst.w / 2 - fanShift;
-        ey = dst.y;
-      } else {
-        sourceHandle = 'bottom';
-        targetHandle = 'bottom';
-        sx = src.x + src.w / 2 + fanShift;
-        sy = src.y + src.h;
-        ex = dst.x + dst.w / 2 - fanShift;
-        ey = dst.y + dst.h;
-      }
-
-      const arcDepth = 58 + (isMultiPair ? offsetMagnitude * 0.7 : 0);
-      cx = (sx + ex) / 2;
-      cy = sy + dir * arcDepth * 1.4;
-      tMid = isMultiPair ? (pairPos % 2 === 0 ? 0.42 : 0.58) : 0.5;
-    } else {
-      // Cross-layer edge
-      const goingDown = srcLayerIdx < dstLayerIdx;
-      sourceHandle = goingDown ? 'bottom' : 'top';
-      targetHandle = goingDown ? 'top' : 'bottom';
-
-      const handleShift = isMultiPair ? offsetSign * 18 : fanShift;
-      sx = src.x + src.w / 2 + handleShift;
-      sy = goingDown ? src.y + src.h : src.y;
-      ex = dst.x + dst.w / 2 + (isMultiPair ? offsetSign * 18 : 0);
-      ey = goingDown ? dst.y : dst.y + dst.h;
-
-      const dx = ex - sx;
-      const dy = ey - sy;
-      const len = Math.hypot(dx, dy) || 1;
-      const nx = -dy / len;
-      const ny = dx / len;
-
-      let curveOffset = isMultiPair ? offsetSign * offsetMagnitude : 0;
-      if (!isMultiPair && Math.abs(srcLayerIdx - dstLayerIdx) >= 2) {
-        curveOffset = sx <= canvasWidth / 2 ? -64 : 64;
-      }
-      cx = (sx + ex) / 2 + nx * curveOffset;
-      cy = (sy + ey) / 2 + ny * curveOffset;
-
+      routeKind = 'same-layer';
       if (isMultiPair) {
-        tMid = pairPos % 2 === 0 ? 0.4 : 0.6;
-      } else if (srcTotal >= 3) {
-        const staggers = [0.38, 0.62, 0.5, 0.34, 0.66];
-        tMid = staggers[srcIdx % staggers.length];
-      } else if (srcTotal === 2) {
-        tMid = srcIdx === 0 ? 0.43 : 0.57;
+        sameLayerDir = pairPos % 2 === 0 ? -1 : 1;
+      } else if (srcLayerIdx === 0) {
+        sameLayerDir = -1;
+      } else if (srcLayerIdx === presentLayers.length - 1) {
+        sameLayerDir = 1;
+      } else {
+        sameLayerDir = sameLayerMidCounter++ % 2 === 0 ? -1 : 1;
+      }
+      sourceSide = sameLayerDir < 0 ? 'top' : 'bottom';
+      targetSide = sameLayerDir < 0 ? 'top' : 'bottom';
+    } else if (Math.abs(srcLayerIdx - dstLayerIdx) === 1) {
+      routeKind = 'adjacent-layer';
+      const goingDown = srcLayerIdx < dstLayerIdx;
+      sourceSide = goingDown ? 'bottom' : 'top';
+      targetSide = goingDown ? 'top' : 'bottom';
+    } else {
+      routeKind = 'skip-layer';
+      const avgCx = (src.x + src.w / 2 + (dst.x + dst.w / 2)) / 2;
+      bypassSide = avgCx <= canvasWidth / 2 ? 'left' : 'right';
+
+      const goingDown = srcLayerIdx < dstLayerIdx;
+      if (bypassSide === 'left' && src.col === 0) {
+        sourceSide = 'left';
+      } else if (bypassSide === 'right' && src.col === src.layerCount - 1) {
+        sourceSide = 'right';
+      } else {
+        sourceSide = goingDown ? 'bottom' : 'top';
+      }
+
+      if (bypassSide === 'left' && dst.col === 0) {
+        targetSide = 'left';
+      } else if (bypassSide === 'right' && dst.col === dst.layerCount - 1) {
+        targetSide = 'right';
+      } else {
+        targetSide = goingDown ? 'top' : 'bottom';
       }
     }
 
-    const lines = wrapProtocolLabel(edge.protocol, 156);
-    const maxLineW = Math.max(...lines.map((ln) => estimateTextWidth(ln, 10.5)));
-    const pillW = Math.max(92, Math.ceil(maxLineW) + 24);
-    const pillH = lines.length > 1 ? 34 : 24;
-
-    const midPt = evalQuadBezier(sx, sy, cx, cy, ex, ey, tMid);
-    const pathD = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
-
-    edgeLayouts.push({
+    pendingEdges.push({
       index,
-      id: `edge-${index}-${edge.from}-${edge.to}`,
       edge,
+      src,
+      dst,
+      srcLayerIdx,
+      dstLayerIdx,
       pairKey,
+      pairPos,
+      isMultiPair,
       offsetSign,
       offsetMagnitude,
-      sourceHandle,
-      targetHandle,
+      sourceSide,
+      targetSide,
+      routeKind,
+      sameLayerDir,
+      bypassSide,
+    });
+  });
+
+  // Pass 2: Distribute ports cleanly along each (nodeId, side) without touching layer header badges
+  interface PortSlot {
+    edgeIdx: number;
+    role: 'src' | 'dst';
+    sortKey: number;
+  }
+  const portMap = new Map<string, PortSlot[]>();
+  const registerPort = (nodeId: CoreRepoId, side: Side, slot: PortSlot) => {
+    const key = `${nodeId}::${side}`;
+    const list = portMap.get(key) ?? [];
+    list.push(slot);
+    portMap.set(key, list);
+  };
+
+  for (const pe of pendingEdges) {
+    registerPort(pe.src.id, pe.sourceSide, {
+      edgeIdx: pe.index,
+      role: 'src',
+      sortKey: pe.dst.x + pe.dst.w / 2 + pe.index * 0.01,
+    });
+    registerPort(pe.dst.id, pe.targetSide, {
+      edgeIdx: pe.index,
+      role: 'dst',
+      sortKey: pe.src.x + pe.src.w / 2 + pe.index * 0.01,
+    });
+  }
+
+  const assignedPorts = new Map<string, Point2D>();
+  for (const [key, slots] of portMap.entries()) {
+    const [nodeId, side] = key.split('::') as [CoreRepoId, Side];
+    const node = nodeMap.get(nodeId);
+    if (!node) continue;
+
+    slots.sort((a, b) => a.sortKey - b.sortKey);
+
+    if (side === 'top' || side === 'bottom') {
+      let minPortX = node.x + 30;
+      const maxPortX = node.x + node.w - 28;
+
+      if (side === 'top') {
+        // Avoid intersecting layer header badge above leftmost node
+        const badge = headerBadgeByLayer.get(node.layer);
+        if (badge) {
+          const safeAfterBadge = badge.x + badge.w + 14;
+          if (node.x - 4 < safeAfterBadge && safeAfterBadge < maxPortX) {
+            minPortX = Math.max(minPortX, safeAfterBadge);
+          }
+        }
+      }
+
+      const span = Math.max(0, maxPortX - minPortX);
+      slots.forEach((slot, pos) => {
+        const px =
+          slots.length === 1
+            ? (minPortX + maxPortX) / 2
+            : minPortX + (pos / (slots.length - 1)) * span;
+        const py = side === 'top' ? node.y : node.y + node.h;
+        assignedPorts.set(`${slot.edgeIdx}:${slot.role}`, { x: px, y: py });
+      });
+    } else {
+      const minPortY = node.y + 20;
+      const maxPortY = node.y + node.h - 20;
+      const span = Math.max(0, maxPortY - minPortY);
+      slots.forEach((slot, pos) => {
+        const px = side === 'left' ? node.x : node.x + node.w;
+        const py =
+          slots.length === 1
+            ? (minPortY + maxPortY) / 2
+            : minPortY + (pos / (slots.length - 1)) * span;
+        assignedPorts.set(`${slot.edgeIdx}:${slot.role}`, { x: px, y: py });
+      });
+    }
+  }
+
+  // Pass 3: Allocate non-overlapping orthogonal corridor lanes
+  const adjGapBuckets = new Map<string, PendingEdgeRoute[]>();
+  const sameLayerBuckets = new Map<string, PendingEdgeRoute[]>();
+  const leftCorridorList: PendingEdgeRoute[] = [];
+  const rightCorridorList: PendingEdgeRoute[] = [];
+
+  for (const pe of pendingEdges) {
+    if (pe.routeKind === 'same-layer') {
+      const key = `${pe.srcLayerIdx}:${pe.sameLayerDir}`;
+      const list = sameLayerBuckets.get(key) ?? [];
+      list.push(pe);
+      sameLayerBuckets.set(key, list);
+    } else if (pe.routeKind === 'adjacent-layer') {
+      const minL = Math.min(pe.srcLayerIdx, pe.dstLayerIdx);
+      const maxL = Math.max(pe.srcLayerIdx, pe.dstLayerIdx);
+      const key = `${minL}-${maxL}`;
+      const list = adjGapBuckets.get(key) ?? [];
+      list.push(pe);
+      adjGapBuckets.set(key, list);
+    } else {
+      if (pe.bypassSide === 'left') {
+        leftCorridorList.push(pe);
+      } else {
+        rightCorridorList.push(pe);
+      }
+      // Reserve entry/exit lanes inside the two boundary gaps touched by vertical bypass
+      const goingDown = pe.srcLayerIdx < pe.dstLayerIdx;
+      const srcGapMin = goingDown ? pe.srcLayerIdx : pe.srcLayerIdx - 1;
+      const dstGapMin = goingDown ? pe.dstLayerIdx - 1 : pe.dstLayerIdx;
+      if (pe.sourceSide === 'top' || pe.sourceSide === 'bottom') {
+        const key = `${srcGapMin}-${srcGapMin + 1}`;
+        const list = adjGapBuckets.get(key) ?? [];
+        list.push(pe);
+        adjGapBuckets.set(key, list);
+      }
+      if (pe.targetSide === 'top' || pe.targetSide === 'bottom') {
+        const key = `${dstGapMin}-${dstGapMin + 1}`;
+        const list = adjGapBuckets.get(key) ?? [];
+        list.push(pe);
+        adjGapBuckets.set(key, list);
+      }
+    }
+  }
+
+  // Assign staggered Y lanes in every inter-layer gap
+  const edgeGapLaneY = new Map<string, number>();
+  for (const [gapKey, list] of adjGapBuckets.entries()) {
+    const [topIdxStr] = gapKey.split('-');
+    const topIdx = Number(topIdxStr);
+    const topGroup = layerGroups[topIdx];
+    const botGroup = layerGroups[topIdx + 1];
+    if (!topGroup || !botGroup) continue;
+
+    const gapTop = topGroup.y + topGroup.h + 20;
+    const gapBot = botGroup.y - 20;
+    const midY = (gapTop + gapBot) / 2;
+
+    list.forEach((pe, idx) => {
+      const y =
+        list.length === 1
+          ? midY
+          : gapTop + (idx / Math.max(1, list.length - 1)) * Math.max(10, gapBot - gapTop);
+      edgeGapLaneY.set(`${pe.index}:${gapKey}`, y);
+    });
+  }
+
+  // Assign staggered same-layer U-channels strictly outside layer group bounds
+  const sameLayerChannelY = new Map<number, number>();
+  for (const [key, list] of sameLayerBuckets.entries()) {
+    const [layerIdxStr, dirStr] = key.split(':');
+    const layerIdx = Number(layerIdxStr);
+    const dir = Number(dirStr);
+    const group = layerGroups[layerIdx];
+    if (!group) continue;
+
+    list.forEach((pe, idx) => {
+      const offset = 28 + idx * 34;
+      const y = dir < 0 ? group.y - offset : group.y + group.h + offset;
+      sameLayerChannelY.set(pe.index, y);
+    });
+  }
+
+  // Assign staggered outer X lanes
+  const bypassCorridorX = new Map<number, number>();
+  leftCorridorList.forEach((pe, idx) => {
+    bypassCorridorX.set(pe.index, minGroupX - 48 - idx * 42);
+  });
+  rightCorridorList.forEach((pe, idx) => {
+    bypassCorridorX.set(pe.index, maxGroupRight + 48 + idx * 42);
+  });
+
+  // Pass 4: Build orthogonal waypoints & anchor candidate on longest clear segment
+  const edgeLayouts: ElkEdgeLayout[] = [];
+
+  for (const pe of pendingEdges) {
+    const startPt = assignedPorts.get(`${pe.index}:src`) ?? {
+      x: pe.src.x + pe.src.w / 2,
+      y: pe.src.y + pe.src.h,
+    };
+    const endPt = assignedPorts.get(`${pe.index}:dst`) ?? {
+      x: pe.dst.x + pe.dst.w / 2,
+      y: pe.dst.y,
+    };
+
+    const sx = startPt.x;
+    const sy = startPt.y;
+    const ex = endPt.x;
+    const ey = endPt.y;
+
+    let waypoints: Point2D[];
+    let anchorX = (sx + ex) / 2;
+    let anchorY = (sy + ey) / 2;
+
+    if (pe.routeKind === 'same-layer') {
+      const channelY = sameLayerChannelY.get(pe.index) ?? (pe.sameLayerDir < 0 ? sy - 42 : sy + 42);
+      waypoints = [
+        { x: sx, y: sy },
+        { x: sx, y: channelY },
+        { x: ex, y: channelY },
+        { x: ex, y: ey },
+      ];
+      const frac = pe.isMultiPair ? (pe.pairPos % 2 === 0 ? 0.42 : 0.58) : 0.5;
+      anchorX = sx + (ex - sx) * frac;
+      anchorY = channelY;
+    } else if (pe.routeKind === 'adjacent-layer') {
+      const minL = Math.min(pe.srcLayerIdx, pe.dstLayerIdx);
+      const gapKey = `${minL}-${minL + 1}`;
+      const laneY = edgeGapLaneY.get(`${pe.index}:${gapKey}`) ?? (sy + ey) / 2;
+      waypoints = [
+        { x: sx, y: sy },
+        { x: sx, y: laneY },
+        { x: ex, y: laneY },
+        { x: ex, y: ey },
+      ];
+      if (Math.abs(ex - sx) > 84) {
+        const frac = pe.isMultiPair ? (pe.pairPos % 2 === 0 ? 0.4 : 0.6) : 0.5;
+        anchorX = sx + (ex - sx) * frac;
+        anchorY = laneY;
+      } else {
+        anchorX = (sx + ex) / 2;
+        anchorY = laneY;
+      }
+    } else {
+      // Skip-layer outer corridor bypass (never crosses intermediate layers!)
+      const corridorX =
+        bypassCorridorX.get(pe.index) ??
+        (pe.bypassSide === 'left' ? minGroupX - 52 : maxGroupRight + 52);
+
+      const goingDown = pe.srcLayerIdx < pe.dstLayerIdx;
+      const srcGapMin = goingDown ? pe.srcLayerIdx : pe.srcLayerIdx - 1;
+      const dstGapMin = goingDown ? pe.dstLayerIdx - 1 : pe.dstLayerIdx;
+      const srcGapKey = `${srcGapMin}-${srcGapMin + 1}`;
+      const dstGapKey = `${dstGapMin}-${dstGapMin + 1}`;
+
+      const pts: Point2D[] = [{ x: sx, y: sy }];
+      let entryY = sy;
+      if (pe.sourceSide === 'top' || pe.sourceSide === 'bottom') {
+        entryY =
+          edgeGapLaneY.get(`${pe.index}:${srcGapKey}`) ??
+          (pe.sourceSide === 'top' ? sy - 44 : sy + 44);
+        pts.push({ x: sx, y: entryY });
+      }
+      pts.push({ x: corridorX, y: entryY });
+
+      let exitY = ey;
+      if (pe.targetSide === 'top' || pe.targetSide === 'bottom') {
+        exitY =
+          edgeGapLaneY.get(`${pe.index}:${dstGapKey}`) ??
+          (pe.targetSide === 'top' ? ey - 44 : ey + 44);
+      }
+      pts.push({ x: corridorX, y: exitY });
+      if (pe.targetSide === 'top' || pe.targetSide === 'bottom') {
+        pts.push({ x: ex, y: exitY });
+      }
+      pts.push({ x: ex, y: ey });
+
+      waypoints = pts;
+      const frac = pe.isMultiPair ? (pe.pairPos % 2 === 0 ? 0.38 : 0.62) : 0.5;
+      anchorX = corridorX;
+      anchorY = entryY + (exitY - entryY) * frac;
+    }
+
+    const lines = wrapProtocolLabel(pe.edge.protocol, 168);
+    const maxLineW = Math.max(...lines.map((ln) => estimateTextWidth(ln, 11)));
+    const pillW = Math.max(96, Math.ceil(maxLineW * 1.1) + 32);
+    const pillH = lines.length > 1 ? 38 : 26;
+
+    const pathD = buildRoundedOrthogonalPath(waypoints, 10);
+
+    edgeLayouts.push({
+      index: pe.index,
+      id: `edge-${pe.index}-${pe.edge.from}-${pe.edge.to}`,
+      edge: pe.edge,
+      pairKey: pe.pairKey,
+      offsetSign: pe.offsetSign,
+      offsetMagnitude: pe.offsetMagnitude,
+      sourceHandle: pe.sourceSide,
+      targetHandle: pe.targetSide,
       sx,
       sy,
-      cx,
-      cy,
+      cx: anchorX,
+      cy: anchorY,
       ex,
       ey,
+      waypoints,
       pathD,
-      anchorX: midPt.x,
-      anchorY: midPt.y,
-      pillX: midPt.x - pillW / 2,
-      pillY: midPt.y - pillH / 2,
+      anchorX,
+      anchorY,
+      pillX: anchorX - pillW / 2,
+      pillY: anchorY - pillH / 2,
       pillW,
       pillH,
       lines,
       displaced: false,
     });
-  });
+  }
 
-  // Deterministic spiral displacement against repo nodes, layer header badges, and placed pills
-  const headerBadgeRects: Rect[] = layerGroups.map((g) => ({
-    x: g.x + 8,
-    y: g.y + 6,
-    w: g.headerBadgeW + 10,
-    h: 28,
-  }));
-
+  // Pass 5: Deterministic spiral displacement for edge label pills
   const placedPills: { rect: Rect; pairKey: string }[] = [];
 
   for (const el of edgeLayouts) {
@@ -435,19 +765,19 @@ export async function computeElkCrossRepoLayout(
     const startY = el.anchorY - el.pillH / 2;
 
     const isValidPosition = (candX: number, candY: number): boolean => {
-      if (candX < 8 || candX + el.pillW > canvasWidth - 8) {
+      if (candX < 10 || candX + el.pillW > canvasWidth - 10) {
         return false;
       }
       const cand: Rect = { x: candX, y: candY, w: el.pillW, h: el.pillH };
 
       for (const node of nodes) {
-        if (rectsOverlapWithPad(cand, node, 8)) return false;
+        if (rectsOverlapWithPad(cand, node, 10)) return false;
       }
       for (const badge of headerBadgeRects) {
-        if (rectsOverlapWithPad(cand, badge, 4)) return false;
+        if (rectsOverlapWithPad(cand, badge, 8)) return false;
       }
       for (const placed of placedPills) {
-        if (rectsOverlapWithPad(cand, placed.rect, 6)) return false;
+        if (rectsOverlapWithPad(cand, placed.rect, 8)) return false;
         if (placed.pairKey === el.pairKey) {
           const cxA = cand.x + cand.w / 2;
           const cyA = cand.y + cand.h / 2;
@@ -459,14 +789,14 @@ export async function computeElkCrossRepoLayout(
       return true;
     };
 
-    let chosenX = Math.max(8, Math.min(canvasWidth - 8 - el.pillW, startX));
+    let chosenX = Math.max(10, Math.min(canvasWidth - 10 - el.pillW, startX));
     let chosenY = startY;
 
     if (!isValidPosition(chosenX, chosenY)) {
       let found = false;
-      for (let step = 1; step <= 480; step++) {
-        const angle = step * 0.55;
-        const radius = 8 + step * 4.5;
+      for (let step = 1; step <= 520; step++) {
+        const angle = step * 0.52;
+        const radius = 8 + step * 4.2;
         const testX = startX + Math.cos(angle) * radius;
         const testY = startY + Math.sin(angle) * radius;
         if (isValidPosition(testX, testY)) {
@@ -481,8 +811,8 @@ export async function computeElkCrossRepoLayout(
           ...layerGroups.map((g) => g.y + g.h),
           ...placedPills.map((p) => p.rect.y + p.rect.h),
         );
-        chosenX = Math.max(8, Math.min(canvasWidth - 8 - el.pillW, startX));
-        chosenY = maxBottom + 16;
+        chosenX = Math.max(10, Math.min(canvasWidth - 10 - el.pillW, startX));
+        chosenY = maxBottom + 18;
       }
     }
 
@@ -494,30 +824,56 @@ export async function computeElkCrossRepoLayout(
     });
   }
 
-  // Normalize vertical bounds so nothing clips above y=24
+  // Pass 6: Normalize horizontal & vertical bounds so nothing clips
+  let minX = Infinity;
+  let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
+
   for (const g of layerGroups) {
+    minX = Math.min(minX, g.x);
+    maxX = Math.max(maxX, g.x + g.w);
     minY = Math.min(minY, g.y);
     maxY = Math.max(maxY, g.y + g.h);
   }
   for (const el of edgeLayouts) {
-    const apex = evalQuadBezier(el.sx, el.sy, el.cx, el.cy, el.ex, el.ey, 0.5);
-    minY = Math.min(minY, el.pillY, el.sy, el.ey, apex.y);
-    maxY = Math.max(maxY, el.pillY + el.pillH, el.sy, el.ey, apex.y);
+    minX = Math.min(minX, el.pillX);
+    maxX = Math.max(maxX, el.pillX + el.pillW);
+    minY = Math.min(minY, el.pillY);
+    maxY = Math.max(maxY, el.pillY + el.pillH);
+    for (const pt of el.waypoints) {
+      minX = Math.min(minX, pt.x);
+      maxX = Math.max(maxX, pt.x);
+      minY = Math.min(minY, pt.y);
+      maxY = Math.max(maxY, pt.y);
+    }
   }
 
-  const shiftY = minY < 24 ? Math.ceil(24 - minY) : 0;
-  if (shiftY !== 0) {
-    for (const g of layerGroups) g.y += shiftY;
-    for (const n of nodes) n.y += shiftY;
+  const shiftX = minX < 28 ? Math.ceil(28 - minX) : 0;
+  const shiftY = minY < 28 ? Math.ceil(28 - minY) : 0;
+
+  if (shiftX !== 0 || shiftY !== 0) {
+    for (const g of layerGroups) {
+      g.x += shiftX;
+      g.y += shiftY;
+    }
+    for (const n of nodes) {
+      n.x += shiftX;
+      n.y += shiftY;
+    }
     for (const el of edgeLayouts) {
+      el.sx += shiftX;
       el.sy += shiftY;
+      el.cx += shiftX;
       el.cy += shiftY;
+      el.ex += shiftX;
       el.ey += shiftY;
+      el.anchorX += shiftX;
       el.anchorY += shiftY;
+      el.pillX += shiftX;
       el.pillY += shiftY;
-      el.pathD = `M ${el.sx.toFixed(1)} ${el.sy.toFixed(1)} Q ${el.cx.toFixed(1)} ${el.cy.toFixed(1)} ${el.ex.toFixed(1)} ${el.ey.toFixed(1)}`;
+      el.waypoints = el.waypoints.map((pt) => ({ x: pt.x + shiftX, y: pt.y + shiftY }));
+      el.pathD = buildRoundedOrthogonalPath(el.waypoints, 10);
     }
   }
 
@@ -527,10 +883,12 @@ export async function computeElkCrossRepoLayout(
     el.displaced = Math.hypot(pillCx - el.anchorX, pillCy - el.anchorY) > 24;
   }
 
-  const height = Math.max(300, Math.ceil(maxY + shiftY + 28));
+  const finalWidth = Math.max(canvasWidth, Math.ceil(maxX + shiftX + 28));
+  const finalHeight = Math.max(320, Math.ceil(maxY + shiftY + 28));
+
   return {
-    width: canvasWidth,
-    height,
+    width: finalWidth,
+    height: finalHeight,
     layerGroups,
     nodes,
     edges: edgeLayouts,

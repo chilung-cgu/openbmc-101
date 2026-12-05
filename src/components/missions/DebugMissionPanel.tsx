@@ -8,7 +8,6 @@ import {
   Circle,
   Lightbulb,
   RotateCcw,
-  Terminal,
   Wrench,
 } from 'lucide-react';
 import type { DebugMissionSpec } from '../../types/mission';
@@ -45,7 +44,7 @@ function DebugMissionInner({
   onReset,
   onMissionSolved,
 }: InnerProps) {
-  const { state, runCommand } = useVirtualBmc();
+  const { state } = useVirtualBmc();
   const [revealedHints, setRevealedHints] = useState(0);
   const [showWorkbench, setShowWorkbench] = useState(true);
 
@@ -173,29 +172,10 @@ function DebugMissionInner({
         </div>
       </div>
 
-      <div className="mission-card">
-        <div className="mission-card-title">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-            <Terminal size={15} />
-            <span>關卡快速診斷指令</span>
-          </span>
-        </div>
-        <div className="mission-quick-cmds">
-          {mission.recommendedCommands.map((qc) => (
-            <button
-              key={qc.cmd}
-              type="button"
-              className="mission-quick-cmd-chip"
-              onClick={() => runCommand(qc.cmd)}
-              title={qc.cmd}
-            >
-              {qc.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <VirtualBmcShell />
+      <VirtualBmcShell
+        quickCommandsOverride={mission.recommendedCommands}
+        quickCommandsLabel="關卡快速診斷指令"
+      />
 
       <div className="mission-card">
         <div className="mission-workbench-header">

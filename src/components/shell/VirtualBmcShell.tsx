@@ -4,13 +4,21 @@ import { useVirtualBmc } from '../../context/VirtualBmcContext';
 import { getQuickCommandsForLesson } from '../../lib/bmcShell';
 import './VirtualBmcShell.css';
 
-export function VirtualBmcShell() {
+export interface VirtualBmcShellProps {
+  quickCommandsOverride?: { label: string; cmd: string }[];
+  quickCommandsLabel?: string;
+}
+
+export function VirtualBmcShell({
+  quickCommandsOverride,
+  quickCommandsLabel = '快速指令',
+}: VirtualBmcShellProps = {}) {
   const { lesson, shellHistory, runCommand, clearHistory } = useVirtualBmc();
   const [input, setInput] = useState('');
   const [historyCursor, setHistoryCursor] = useState<number | null>(null);
   const terminalRef = useRef<HTMLDivElement | null>(null);
 
-  const quickCommands = getQuickCommandsForLesson(lesson);
+  const quickCommands = quickCommandsOverride ?? getQuickCommandsForLesson(lesson);
   const enteredCommands = shellHistory.map((item) => item.cmd);
 
   useEffect(() => {
@@ -76,7 +84,7 @@ export function VirtualBmcShell() {
         </button>
       </div>
 
-      <div className="bmc-shell-chips" aria-label="快速指令">
+      <div className="bmc-shell-chips" aria-label={quickCommandsLabel}>
         {quickCommands.map((qc) => (
           <button
             key={qc.cmd}

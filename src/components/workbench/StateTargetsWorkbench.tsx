@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Power, Cpu, RotateCcw, Play, Pause, StepForward } from 'lucide-react';
 import type { StateTargetsConfig } from '../../types/curriculum';
 import { simulateAcPowerRestore } from '../../lib/simulators';
@@ -29,9 +29,16 @@ export function StateTargetsWorkbench({ config: _config }: { config: StateTarget
   const targetCount = state.activeTargets.length;
   const [playIndex, setPlayIndex] = useState<number>(Math.max(0, targetCount - 1));
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const pendingAutoPlayRef = useRef<boolean>(false);
 
-  // Reset playIndex to end when activeTargets list changes
+  // Sync playIndex on activeTargets updates, preserving requested auto-play animations
   useEffect(() => {
+    if (pendingAutoPlayRef.current) {
+      pendingAutoPlayRef.current = false;
+      setPlayIndex(0);
+      setIsPlaying(state.activeTargets.length > 1);
+      return;
+    }
     setPlayIndex(Math.max(0, state.activeTargets.length - 1));
     setIsPlaying(false);
   }, [state.activeTargets]);
@@ -51,17 +58,19 @@ export function StateTargetsWorkbench({ config: _config }: { config: StateTarget
   }, [isPlaying, targetCount]);
 
   const runAction = (action: 'PowerOn' | 'GracefulShutdown' | 'ForceOff' | 'HostQuiesce') => {
-    dispatch({ type: 'TRIGGER_HOST_TRANSITION', action });
     if (!prefersReducedMotion()) {
-      setPlayIndex(0);
-      setIsPlaying(true);
+      pendingAutoPlayRef.current = true;
     }
+    dispatch({ type: 'TRIGGER_HOST_TRANSITION', action });
   };
 
   const runApr = () => {
     const next = simulateAcPowerRestore(policy, state.lastHostRunning);
     const softOffSvc = computeSoftOffService(state);
     const targets = next.activeTargets.map((t) => (t === 'pldmSoftPowerOff.service' ? softOffSvc : t));
+    if (!prefersReducedMotion() && targets.length > 1) {
+      pendingAutoPlayRef.current = true;
+    }
     dispatch({
       type: 'PATCH_STATE',
       patch: {

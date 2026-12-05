@@ -48,6 +48,7 @@ describe('OpenBMC 101 App UI Interactions', () => {
     expect(screen.getByRole('img', { name: /State Manager 三層狀態機與 systemd target 編排圖/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /GracefulShutdown/ }));
     expect(screen.getAllByText(/pldmSoftPowerOff\.service/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/執行節點 1\//)).toBeInTheDocument();
 
     // 6.2 ProtocolTraceWorkbench
     fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
@@ -129,6 +130,7 @@ describe('OpenBMC 101 App UI Interactions', () => {
     fireEvent.click(screen.getByRole('tab', { name: /故障除錯關卡/ }));
     expect(screen.getByText(/Ch1 實戰：降級備援映像與失聯的 hwmon 節點/)).toBeInTheDocument();
     expect(screen.getByText('除錯關卡 0/8')).toBeInTheDocument();
+    expect(screen.getAllByLabelText('關卡快速診斷指令')).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: '切回 Side A' }));
     fireEvent.click(screen.getByRole('button', { name: '綁定 lm75' }));
