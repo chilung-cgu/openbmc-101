@@ -108,7 +108,20 @@ export function createInitialVirtualBmcState(
     fwActivation: 'NotReady',
     fwProgress: 0,
     fwApplyTime,
+    fwSignatureValid: true,
     fwLogLine: '待命中：點擊「推進更新步驟」模擬一次雙映像韌體更新',
+
+    loggingEntries: [
+      {
+        id: 1,
+        message: 'xyz.openbmc_project.Sensor.Threshold.Error.Critical',
+        severity: 'Critical',
+        source: 'xyz.openbmc_project.HwmonTempSensor',
+        additionalData: 'SENSOR_DATA=88.5°C THRESHOLD_HIGH=85.0°C',
+        resolved: false,
+        timestamp: '2026-12-05T09:10:12Z',
+      },
+    ],
 
     selectedSchema,
     extraPropAdded: false,
@@ -255,6 +268,8 @@ export function virtualBmcReducer(
       return { ...state, pldmSoftOffInstalled: action.installed };
     case 'SET_FW_APPLY_TIME':
       return { ...state, fwApplyTime: action.applyTime };
+    case 'SET_FW_SIGNATURE_VALID':
+      return { ...state, fwSignatureValid: action.valid };
     case 'ADVANCE_FW_UPDATE': {
       const next = advanceFirmwareUpdate(
         {
@@ -266,6 +281,7 @@ export function virtualBmcReducer(
           logLine: state.fwLogLine,
         },
         state.fwApplyTime,
+        state.fwSignatureValid,
       );
       return {
         ...state,
@@ -296,6 +312,47 @@ export function virtualBmcReducer(
         fwLogLine: '已重置為初始狀態',
       };
     }
+    case 'CREATE_LOGGING_ENTRY': {
+      const nextId = state.loggingEntries.reduce((m, e) => Math.max(m, e.id), 0) + 1;
+      const entry = {
+        id: nextId,
+        message: action.message,
+        severity: action.severity,
+        source: action.source,
+        additionalData: action.additionalData,
+        resolved: false,
+        timestamp: `2026-12-05T09:${String(10 + (nextId % 49)).padStart(2, '0')}:00Z`,
+      };
+      return {
+        ...state,
+        loggingEntries: [...state.loggingEntries, entry],
+        journalLines: [
+          ...state.journalLines.slice(-14),
+          `phosphor-log-manager: created /xyz/openbmc_project/logging/entry/${nextId} (${action.message})`,
+        ],
+      };
+    }
+    case 'TOGGLE_LOGGING_RESOLVED':
+      return {
+        ...state,
+        loggingEntries: state.loggingEntries.map((e) =>
+          e.id === action.id ? { ...e, resolved: !e.resolved } : e,
+        ),
+      };
+    case 'DELETE_LOGGING_ENTRY':
+      return {
+        ...state,
+        loggingEntries: state.loggingEntries.filter((e) => e.id !== action.id),
+      };
+    case 'CLEAR_LOGGING_ENTRIES':
+      return {
+        ...state,
+        loggingEntries: [],
+        journalLines: [
+          ...state.journalLines.slice(-14),
+          'phosphor-log-manager: DeleteAll invoked, cleared logging entries.',
+        ],
+      };
     case 'SET_SELECTED_SCHEMA':
       return { ...state, selectedSchema: action.schema };
     case 'TOGGLE_EXTRA_PROP':

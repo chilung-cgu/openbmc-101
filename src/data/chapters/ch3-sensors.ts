@@ -34,12 +34,9 @@ export const CH3_LESSONS: LessonSpec[] = [
       text: '某些 I2C 匯流排上的裝置不支援任意讀取 probe（可能造成鎖死）。entity-manager_git.bb 會安裝 blocklist.json 到 /usr/share/entity-manager/blacklist.json，用來排除不應掃描的 bus。',
     },
     workbench: {
-      kind: 'sensor-pid',
-      defaultTempC: 36,
-      warningHighC: 65,
-      criticalHighC: 80,
-      targetTempC: 45,
-      fruPresent: true,
+      kind: 'fru-scanner',
+      defaultBus: 2,
+      defaultAddr: '0x50',
     },
     crossRepoGraph: {
       involvedRepoIds: ['linux', 'entity-manager', 'sdbusplus', 'phosphor-objmgr'],
@@ -242,6 +239,7 @@ export const CH3_LESSONS: LessonSpec[] = [
       criticalHighC: 80,
       targetTempC: 45,
       fruPresent: true,
+      showPidOscilloscope: false,
     },
     crossRepoGraph: {
       involvedRepoIds: ['linux', 'entity-manager', 'dbus-sensors', 'phosphor-objmgr', 'phosphor-pid-control'],
@@ -354,6 +352,7 @@ export const CH3_LESSONS: LessonSpec[] = [
       criticalHighC: 80,
       targetTempC: 45,
       fruPresent: true,
+      showPidOscilloscope: false,
     },
     crossRepoGraph: {
       involvedRepoIds: ['dbus-sensors', 'bmcweb', 'phosphor-logging', 'phosphor-host-ipmid'],

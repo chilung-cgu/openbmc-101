@@ -27,6 +27,7 @@ import './CrossRepoGraph.css';
 interface Props {
   involvedRepoIds: CoreRepoId[];
   edges: CrossRepoEdge[];
+  onSelectRepoChange?: (repoId: CoreRepoId) => void;
 }
 
 interface LayerGroupData extends Record<string, unknown> {
@@ -134,9 +135,11 @@ function ProtocolEdge({ id, data, markerEnd }: EdgeProps<ProtocolEdgeType>) {
         id={id}
         path={data.pathD}
         markerEnd={markerEnd}
+        className={data.isHighlighted ? 'wire-flow' : undefined}
         style={{
           stroke: strokeColor,
           strokeWidth: data.isHighlighted ? 2.4 : 1.5,
+          strokeDasharray: data.isHighlighted ? '6 4' : undefined,
           opacity,
           transition: 'stroke 0.16s ease, stroke-width 0.16s ease, opacity 0.16s ease',
         }}
@@ -390,24 +393,33 @@ function CrossRepoFlowCanvas({
   );
 }
 
-export function CrossRepoGraph({ involvedRepoIds, edges }: Props) {
+export function CrossRepoGraph({ involvedRepoIds, edges, onSelectRepoChange }: Props) {
   const [selectedRepoId, setSelectedRepoId] = useState<CoreRepoId>(involvedRepoIds[0] ?? 'openbmc');
   const [selectedEdgeIdx, setSelectedEdgeIdx] = useState<number | null>(null);
 
   useEffect(() => {
-    setSelectedRepoId(involvedRepoIds[0] ?? 'openbmc');
+    const initial = involvedRepoIds[0] ?? 'openbmc';
+    setSelectedRepoId(initial);
     setSelectedEdgeIdx(null);
   }, [involvedRepoIds]);
 
-  const handleSelectRepo = useCallback((repoId: CoreRepoId) => {
-    setSelectedRepoId(repoId);
-    setSelectedEdgeIdx(null);
-  }, []);
+  const handleSelectRepo = useCallback(
+    (repoId: CoreRepoId) => {
+      setSelectedRepoId(repoId);
+      setSelectedEdgeIdx(null);
+      onSelectRepoChange?.(repoId);
+    },
+    [onSelectRepoChange],
+  );
 
-  const handleSelectEdge = useCallback((edgeIdx: number, from: CoreRepoId) => {
-    setSelectedEdgeIdx(edgeIdx);
-    setSelectedRepoId(from);
-  }, []);
+  const handleSelectEdge = useCallback(
+    (edgeIdx: number, from: CoreRepoId) => {
+      setSelectedEdgeIdx(edgeIdx);
+      setSelectedRepoId(from);
+      onSelectRepoChange?.(from);
+    },
+    [onSelectRepoChange],
+  );
 
   const selectedRepo = CORE_REPOS[selectedRepoId] ?? CORE_REPOS[involvedRepoIds[0]];
 

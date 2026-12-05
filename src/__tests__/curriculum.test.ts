@@ -11,6 +11,9 @@ import {
 } from '../lib/simulators';
 import { computeCrossRepoLayout, estimateTextWidth } from '../lib/graphLayout';
 import { computeElkCrossRepoLayout } from '../lib/elkGraphLayout';
+import { ALL_CORE_REPO_IDS, SYSTEM_OVERVIEW_EDGES } from '../data/systemGraph';
+import { formatAppHash, parseAppHash } from '../lib/urlHash';
+import { createInitialVirtualBmcState, virtualBmcReducer } from '../lib/virtualBmc';
 
 describe('OpenBMC 101 Curriculum & Upstream Integrity', () => {
   it('covers all 15 core OpenBMC repos in registry', () => {
@@ -204,6 +207,116 @@ describe('CrossRepoGraph Collision-Free Geometry Across All 28 Lessons', () => {
         }
       }
     }
+  });
+
+  it('guarantees zero overlaps and zero edge-over-block crossings for the Global 15-Repo Overview Map', async () => {
+    const layout = await computeElkCrossRepoLayout(ALL_CORE_REPO_IDS, SYSTEM_OVERVIEW_EDGES);
+    expect(layout.nodes).toHaveLength(15);
+    expect(layout.layerGroups).toHaveLength(4);
+
+    const headerBadgeRects = layout.layerGroups.map((g) => ({
+      x: g.x + 10,
+      y: g.y + 6,
+      w: g.headerBadgeW + 12,
+      h: 30,
+    }));
+
+    for (let i = 0; i < layout.nodes.length; i++) {
+      for (let j = i + 1; j < layout.nodes.length; j++) {
+        expect(rectsOverlap(layout.nodes[i], layout.nodes[j])).toBe(false);
+      }
+    }
+
+    for (let i = 0; i < layout.edges.length; i++) {
+      const ea = layout.edges[i];
+      const pa = { x: ea.pillX, y: ea.pillY, w: ea.pillW, h: ea.pillH };
+      for (const node of layout.nodes) {
+        expect(rectsOverlap(pa, node), `15-repo pill ${ea.edge.protocol} vs ${node.id}`).toBe(false);
+      }
+      for (let j = i + 1; j < layout.edges.length; j++) {
+        const eb = layout.edges[j];
+        const pb = { x: eb.pillX, y: eb.pillY, w: eb.pillW, h: eb.pillH };
+        expect(rectsOverlap(pa, pb), `15-repo pills ${ea.edge.protocol} & ${eb.edge.protocol}`).toBe(
+          false,
+        );
+      }
+      for (let s = 0; s < ea.waypoints.length - 1; s++) {
+        const p0 = ea.waypoints[s];
+        const p1 = ea.waypoints[s + 1];
+        for (const node of layout.nodes) {
+          const isStartAttachment = s === 0 && node.id === ea.edge.from;
+          const isEndAttachment = s === ea.waypoints.length - 2 && node.id === ea.edge.to;
+          if (isStartAttachment || isEndAttachment) continue;
+          expect(
+            segmentIntersectsRect(p0.x, p0.y, p1.x, p1.y, node),
+            `15-repo edge ${ea.edge.from}->${ea.edge.to} seg ${s} crosses ${node.id}`,
+          ).toBe(false);
+        }
+        for (const badge of headerBadgeRects) {
+          expect(
+            segmentIntersectsRect(p0.x, p0.y, p1.x, p1.y, badge),
+            `15-repo edge ${ea.edge.from}->${ea.edge.to} seg ${s} crosses badge`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+});
+
+describe('v1.1.0 Firmware Signature Failure, Logging Reducer, and URL Hash Whitelist', () => {
+  it('blocks firmware flash on invalid RSA signature verification', () => {
+    const uploaded = advanceFirmwareUpdate(
+      {
+        stage: 'Idle',
+        activeSide: 'a',
+        standbySide: 'b',
+        activation: 'NotReady',
+        progress: 0,
+        logLine: '',
+      },
+      'Immediate',
+      false,
+    );
+    expect(uploaded.stage).toBe('Uploaded');
+
+    const failed = advanceFirmwareUpdate(uploaded, 'Immediate', false);
+    expect(failed.stage).toBe('VerifyFailed');
+    expect(failed.activation).toBe('Failed');
+    expect(failed.activeSide).toBe('a');
+  });
+
+  it('creates, resolves, and deletes structured logging entries in virtualBmcReducer', () => {
+    let st = createInitialVirtualBmcState(LESSONS[0]);
+    const initialCount = st.loggingEntries.length;
+    st = virtualBmcReducer(st, {
+      type: 'CREATE_LOGGING_ENTRY',
+      message: 'xyz.openbmc_project.State.Host.Error.Timeout',
+      severity: 'Error',
+      source: 'xyz.openbmc_project.State.Host',
+      additionalData: 'TIMEOUT=120',
+    });
+    expect(st.loggingEntries).toHaveLength(initialCount + 1);
+    const createdId = st.loggingEntries[st.loggingEntries.length - 1].id;
+    st = virtualBmcReducer(st, { type: 'TOGGLE_LOGGING_RESOLVED', id: createdId });
+    expect(st.loggingEntries.find((e) => e.id === createdId)?.resolved).toBe(true);
+    st = virtualBmcReducer(st, { type: 'DELETE_LOGGING_ENTRY', id: createdId });
+    expect(st.loggingEntries).toHaveLength(initialCount);
+  });
+
+  it('validates and formats URL hashes safely using whitelists', () => {
+    const validIds = new Set(LESSONS.map((l) => l.id));
+    expect(parseAppHash('#view=map', validIds)).toEqual({ view: 'map', tab: 'workbench' });
+    expect(parseAppHash('#lesson=pid-control-loop&tab=mission', validIds)).toEqual({
+      view: 'lesson',
+      lessonId: 'pid-control-loop',
+      tab: 'mission',
+    });
+    expect(parseAppHash('#lesson=<script>bad&tab=unknown', validIds)).toEqual({
+      view: 'lesson',
+      lessonId: undefined,
+      tab: 'workbench',
+    });
+    expect(formatAppHash({ showOverviewMap: true, lessonId: 'a', tab: 'workbench' })).toBe('#view=map');
   });
 });
 
@@ -429,5 +542,115 @@ describe('ELK CrossRepoGraph Collision-Free Geometry Across All 28 Lessons', () 
         }
       }
     }
+  });
+
+  it('guarantees zero overlaps and zero edge-over-block crossings for the Global 15-Repo Overview Map', async () => {
+    const layout = await computeElkCrossRepoLayout(ALL_CORE_REPO_IDS, SYSTEM_OVERVIEW_EDGES);
+    expect(layout.nodes).toHaveLength(15);
+    expect(layout.layerGroups).toHaveLength(4);
+
+    const headerBadgeRects = layout.layerGroups.map((g) => ({
+      x: g.x + 10,
+      y: g.y + 6,
+      w: g.headerBadgeW + 12,
+      h: 30,
+    }));
+
+    for (let i = 0; i < layout.nodes.length; i++) {
+      for (let j = i + 1; j < layout.nodes.length; j++) {
+        expect(rectsOverlap(layout.nodes[i], layout.nodes[j])).toBe(false);
+      }
+    }
+
+    for (let i = 0; i < layout.edges.length; i++) {
+      const ea = layout.edges[i];
+      const pa = { x: ea.pillX, y: ea.pillY, w: ea.pillW, h: ea.pillH };
+      for (const node of layout.nodes) {
+        expect(rectsOverlap(pa, node), `15-repo pill ${ea.edge.protocol} vs ${node.id}`).toBe(false);
+      }
+      for (let j = i + 1; j < layout.edges.length; j++) {
+        const eb = layout.edges[j];
+        const pb = { x: eb.pillX, y: eb.pillY, w: eb.pillW, h: eb.pillH };
+        expect(rectsOverlap(pa, pb), `15-repo pills ${ea.edge.protocol} & ${eb.edge.protocol}`).toBe(
+          false,
+        );
+      }
+      for (let s = 0; s < ea.waypoints.length - 1; s++) {
+        const p0 = ea.waypoints[s];
+        const p1 = ea.waypoints[s + 1];
+        for (const node of layout.nodes) {
+          const isStartAttachment = s === 0 && node.id === ea.edge.from;
+          const isEndAttachment = s === ea.waypoints.length - 2 && node.id === ea.edge.to;
+          if (isStartAttachment || isEndAttachment) continue;
+          expect(
+            segmentIntersectsRect(p0.x, p0.y, p1.x, p1.y, node),
+            `15-repo edge ${ea.edge.from}->${ea.edge.to} seg ${s} crosses ${node.id}`,
+          ).toBe(false);
+        }
+        for (const badge of headerBadgeRects) {
+          expect(
+            segmentIntersectsRect(p0.x, p0.y, p1.x, p1.y, badge),
+            `15-repo edge ${ea.edge.from}->${ea.edge.to} seg ${s} crosses badge`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+});
+
+describe('v1.1.0 Firmware Signature Failure, Logging Reducer, and URL Hash Whitelist', () => {
+  it('blocks firmware flash on invalid RSA signature verification', () => {
+    const uploaded = advanceFirmwareUpdate(
+      {
+        stage: 'Idle',
+        activeSide: 'a',
+        standbySide: 'b',
+        activation: 'NotReady',
+        progress: 0,
+        logLine: '',
+      },
+      'Immediate',
+      false,
+    );
+    expect(uploaded.stage).toBe('Uploaded');
+
+    const failed = advanceFirmwareUpdate(uploaded, 'Immediate', false);
+    expect(failed.stage).toBe('VerifyFailed');
+    expect(failed.activation).toBe('Failed');
+    expect(failed.activeSide).toBe('a');
+  });
+
+  it('creates, resolves, and deletes structured logging entries in virtualBmcReducer', () => {
+    let st = createInitialVirtualBmcState(LESSONS[0]);
+    const initialCount = st.loggingEntries.length;
+    st = virtualBmcReducer(st, {
+      type: 'CREATE_LOGGING_ENTRY',
+      message: 'xyz.openbmc_project.State.Host.Error.Timeout',
+      severity: 'Error',
+      source: 'xyz.openbmc_project.State.Host',
+      additionalData: 'TIMEOUT=120',
+    });
+    expect(st.loggingEntries).toHaveLength(initialCount + 1);
+    const createdId = st.loggingEntries[st.loggingEntries.length - 1].id;
+    st = virtualBmcReducer(st, { type: 'TOGGLE_LOGGING_RESOLVED', id: createdId });
+    expect(st.loggingEntries.find((e) => e.id === createdId)?.resolved).toBe(true);
+    st = virtualBmcReducer(st, { type: 'DELETE_LOGGING_ENTRY', id: createdId });
+    expect(st.loggingEntries).toHaveLength(initialCount);
+  });
+
+  it('validates and formats URL hashes safely using whitelists', () => {
+    const validIds = new Set(LESSONS.map((l) => l.id));
+    expect(parseAppHash('#view=map', validIds)).toEqual({ view: 'map', tab: 'workbench' });
+    expect(parseAppHash('#lesson=pid-control-loop&tab=mission', validIds)).toEqual({
+      view: 'lesson',
+      lessonId: 'pid-control-loop',
+      tab: 'mission',
+    });
+    expect(parseAppHash('#lesson=<script>bad&tab=unknown', validIds)).toEqual({
+      view: 'lesson',
+      lessonId: undefined,
+      tab: 'workbench',
+    });
+    expect(formatAppHash({ showOverviewMap: true, lessonId: 'a', tab: 'workbench' })).toBe('#view=map');
   });
 });

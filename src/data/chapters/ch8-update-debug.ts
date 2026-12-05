@@ -37,6 +37,7 @@ export const CH8_LESSONS: LessonSpec[] = [
       kind: 'fw-update',
       initialActiveSide: 'a',
       defaultApplyTime: 'Immediate',
+      showSignatureToggle: true,
     },
     crossRepoGraph: {
       involvedRepoIds: ['bmcweb', 'pldm', 'phosphor-bmc-code-mgmt', 'phosphor-logging'],
@@ -143,6 +144,7 @@ export const CH8_LESSONS: LessonSpec[] = [
       kind: 'fw-update',
       initialActiveSide: 'a',
       defaultApplyTime: 'Immediate',
+      showSignatureToggle: true,
     },
     crossRepoGraph: {
       involvedRepoIds: ['bmcweb', 'phosphor-bmc-code-mgmt', 'linux', 'u-boot', 'phosphor-state-manager'],

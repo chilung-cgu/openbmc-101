@@ -1026,3 +1026,46 @@ pre {
     grid-template-columns: 1fr;
   }
 }
+
+@keyframes obmcWireFlow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.wire-flow {
+  animation: obmcWireFlow 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wire-flow,
+  .fan-rotor,
+  .pulse-dot {
+    animation: none !important;
+  }
+}
+
+.nav-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.36rem 0.72rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.nav-pill-btn:hover {
+  background: var(--bg-subtle);
+  border-color: var(--accent-blue);
+}
+
+.nav-pill-btn.is-active {
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
+  color: #ffffff;
+}

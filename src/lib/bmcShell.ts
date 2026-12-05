@@ -102,6 +102,11 @@ function getKnownObjects(state: VirtualBmcState): {
       service: 'xyz.openbmc_project.EntityManager',
       active: objMapperActive && isEntityProbeMatched(state),
     },
+    ...state.loggingEntries.map((entry) => ({
+      path: `/xyz/openbmc_project/logging/entry/${entry.id}`,
+      service: 'xyz.openbmc_project.Logging',
+      active: objMapperActive,
+    })),
   ];
 }
 
@@ -126,6 +131,7 @@ function handleHelp(): ShellCommandResult {
       '  busctl get-property <svc> <path> <iface> <prop>',
       '  busctl set-property <svc> <path> <iface> <prop> <sig> <val>',
       '  pldmtool base GetPLDMTypes -m <eid>          查詢遠端裝置支援的 PLDM 型別',
+      '  ipmitool sel list                            列出由 phosphor-logging 轉換的 SEL 事件',
       '  systemctl <status|start|restart|stop> <unit> 管理 systemd 服務狀態',
       '  journalctl -u <unit>                         檢視服務診斷日誌',
     ],
@@ -386,6 +392,7 @@ function handleBusctl(args: string[], state: VirtualBmcState): ShellCommandResul
       ['xyz.openbmc_project.PSUSensor', state.services['xyz.openbmc_project.PSUSensor.service']],
       ['xyz.openbmc_project.State.FanCtrl', state.services['phosphor-pid-control.service']],
       ['xyz.openbmc_project.PLDM', state.services['pldmd.service']],
+      ['xyz.openbmc_project.Logging', 'active'],
       ['xyz.openbmc_project.State.Host', 'active'],
       ['xyz.openbmc_project.Settings', 'active'],
     ];
@@ -819,6 +826,20 @@ export function executeBmcShellCommand(
       return handleBusctl(args, state);
     case 'pldmtool':
       return handlePldmtool(args, state);
+    case 'ipmitool':
+      if (args.length === 2 && args[0] === 'sel' && args[1] === 'list') {
+        if (state.loggingEntries.length === 0) {
+          return { output: ['SEL has no entries.'], actions: [] };
+        }
+        return {
+          output: state.loggingEntries.map(
+            (e) =>
+              `   ${e.id} | ${e.timestamp.slice(0, 10)} | ${e.timestamp.slice(11, 19)} | ${e.source.replace('xyz.openbmc_project.', '')} | ${e.severity} | ${e.resolved ? 'Deasserted' : 'Asserted'}`,
+          ),
+          actions: [],
+        };
+      }
+      return err('Usage: ipmitool sel list');
     case 'systemctl':
       return handleSystemctl(args, state);
     case 'journalctl':
@@ -873,6 +894,21 @@ export function getQuickCommandsForLesson(lesson: LessonSpec): { label: string; 
         { label: '列出服務', cmd: 'busctl list' },
         { label: '內省 inlet_temp', cmd: 'busctl introspect xyz.openbmc_project.HwmonTempSensor /xyz/openbmc_project/sensors/temperature/inlet_temp' },
         { label: '查詢 host0', cmd: 'mapper get-service /xyz/openbmc_project/state/host0' },
+      ];
+
+    case 'fru-scanner':
+      return [
+        { label: '讀 blacklist', cmd: 'cat /usr/share/entity-manager/blacklist.json' },
+        { label: '清除黑名單', cmd: 'em-blacklist clear' },
+        { label: '重啟 EntityManager', cmd: 'systemctl restart xyz.openbmc_project.EntityManager.service' },
+        { label: '查 FRU 物件', cmd: 'mapper get-service /xyz/openbmc_project/inventory/system/board/Baseboard' },
+      ];
+
+    case 'logging-sel':
+      return [
+        { label: '查看 Logging 樹', cmd: 'busctl tree xyz.openbmc_project.Logging' },
+        { label: '查看 SEL 紀錄', cmd: 'ipmitool sel list' },
+        { label: '查 Oem/Logging 服務', cmd: 'busctl list' },
       ];
 
     case 'sensor-pid':

@@ -1,4 +1,4 @@
-import { UploadCloud, RotateCcw } from 'lucide-react';
+import { UploadCloud, RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { FwUpdateConfig } from '../../types/curriculum';
 import { useVirtualBmc } from '../../context/VirtualBmcContext';
 
@@ -12,6 +12,8 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
   const progress = state.fwProgress;
   const logLine = state.fwLogLine;
 
+  const signatureValid = state.fwSignatureValid;
+  const isVerifyFailed = stage === 'VerifyFailed';
   const isUploaded = stage !== 'Idle';
   const isVerified = stage === 'Verified' || stage === 'Flashed' || stage === 'Rebooted';
   const isFlashed = stage === 'Flashed' || stage === 'Rebooted';
@@ -35,6 +37,14 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
           >
             ApplyTime: OnReset
           </button>
+          <button
+            type="button"
+            className={`wb-toggle ${signatureValid ? 'is-active' : ''}`}
+            onClick={() => dispatch({ type: 'SET_FW_SIGNATURE_VALID', valid: !signatureValid })}
+          >
+            {signatureValid ? <ShieldCheck size={14} /> : <ShieldAlert size={14} />}
+            <span>RSA-SHA256 驗簽：{signatureValid ? '公鑰相符 (Valid)' : '簽章不符 (Invalid)'}</span>
+          </button>
         </div>
 
         <div className="wb-chip-group">
@@ -44,7 +54,7 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
             onClick={() => dispatch({ type: 'ADVANCE_FW_UPDATE' })}
           >
             <UploadCloud size={14} />
-            <span>{isRebooted ? '重置流程' : '推進更新步驟'}</span>
+            <span>{isRebooted || isVerifyFailed ? '重置流程' : '推進更新步驟'}</span>
           </button>
           <button
             type="button"
@@ -139,17 +149,35 @@ export function FirmwareUpdateWorkbench({ config }: { config: FwUpdateConfig }) 
             width="162"
             height="84"
             rx="10"
-            fill={isVerified ? '#e4f4ee' : '#fffdf8'}
-            stroke={isVerified ? '#167c5c' : '#b7a585'}
+            fill={isVerifyFailed ? '#fbeaea' : isVerified ? '#e4f4ee' : '#fffdf8'}
+            stroke={isVerifyFailed ? '#b23434' : isVerified ? '#167c5c' : '#b7a585'}
             strokeWidth="2"
           />
           <text x="397" y="57" textAnchor="middle" fontSize="11" fontWeight="700" fill="#24304a">
             phosphor-image-updater
           </text>
-          <text x="397" y="74" textAnchor="middle" fontSize="9.2" fill="#55637d">
-            {isVerified ? '驗簽通過 (publickey)' : '等待映像上傳'}
+          <text
+            x="397"
+            y="74"
+            textAnchor="middle"
+            fontSize="9.2"
+            fontWeight={isVerifyFailed ? '700' : '500'}
+            fill={isVerifyFailed ? '#b23434' : '#55637d'}
+          >
+            {isVerifyFailed
+              ? 'RSA 驗簽失敗 (已阻擋燒錄)'
+              : isVerified
+                ? '驗簽通過 (publickey)'
+                : '等待映像上傳'}
           </text>
-          <text x="397" y="96" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#1f5ea8">
+          <text
+            x="397"
+            y="96"
+            textAnchor="middle"
+            fontSize="9.5"
+            fontWeight="700"
+            fill={isVerifyFailed ? '#b23434' : '#1f5ea8'}
+          >
             Activation: {activation}
           </text>
 

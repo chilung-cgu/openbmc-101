@@ -20,8 +20,9 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfig }) {
+export function SensorPidWorkbench({ config }: { config: SensorPidConfig }) {
   const { state, dispatch } = useVirtualBmc();
+  const showOsc = config.showPidOscilloscope !== false;
   const tempC = state.rawRegTempC;
   const fruPresent = state.fruPresent;
   const sensorFunctional = state.sensorFunctional;
@@ -207,8 +208,9 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
         </div>
       </div>
 
-      {/* Real-time PID Physics Oscilloscope */}
-      <div className="pid-osc-wrap">
+      {/* Real-time PID Physics Oscilloscope (shown in thermal PID lessons, hidden in Ch3.3/3.4) */}
+      {showOsc ? (
+        <div className="pid-osc-wrap">
         <div className="pid-osc-header">
           <div className="pid-osc-title">
             即時 PID 波形示波器（離散熱模型 · 熱負載 {loadWatts} W · Tick #{pidSim.tick}）
@@ -397,6 +399,31 @@ export function SensorPidWorkbench({ config: _config }: { config: SensorPidConfi
           </div>
         </div>
       </div>
+      ) : (
+        <div className="pid-osc-wrap">
+          <div className="pid-osc-header">
+            <div className="pid-osc-title">
+              dbus-sensors 屬性與警報閾值狀態契約（無需超前顯示 PID 調參）
+            </div>
+          </div>
+          <div className="wb-grid-3">
+            <div className="wb-kv">
+              <span>Available</span>
+              <code>{String(fruDetected)}</code>
+            </div>
+            <div className="wb-kv">
+              <span>Functional</span>
+              <code>{String(sensorOk)}</code>
+            </div>
+            <div className="wb-kv">
+              <span>WarningHigh / CriticalHigh</span>
+              <code>
+                {state.warningHighC} °C / {state.criticalHighC} °C
+              </code>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="lab-mat">
         <svg

@@ -1,4 +1,6 @@
 import type { WorkbenchConfig } from '../../types/curriculum';
+import { FruScannerWorkbench } from './FruScannerWorkbench';
+import { LoggingSelWorkbench } from './LoggingSelWorkbench';
 import { YoctoBuildWorkbench } from './YoctoBuildWorkbench';
 import { DbusExplorerWorkbench } from './DbusExplorerWorkbench';
 import { SensorPidWorkbench } from './SensorPidWorkbench';
@@ -12,8 +14,12 @@ export function WorkbenchHost({ config }: { config: WorkbenchConfig }) {
       return <YoctoBuildWorkbench config={config} />;
     case 'dbus-explorer':
       return <DbusExplorerWorkbench config={config} />;
+    case 'fru-scanner':
+      return <FruScannerWorkbench config={config} />;
     case 'sensor-pid':
       return <SensorPidWorkbench config={config} />;
+    case 'logging-sel':
+      return <LoggingSelWorkbench />;
     case 'state-targets':
       return <StateTargetsWorkbench config={config} />;
     case 'protocol-trace':

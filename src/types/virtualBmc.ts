@@ -17,6 +17,16 @@ export interface PidParams {
   loadWatts: number;
 }
 
+export interface LoggingEntryRecord {
+  id: number;
+  message: string;
+  severity: 'Warning' | 'Critical' | 'Error';
+  source: string;
+  additionalData: string;
+  resolved: boolean;
+  timestamp: string;
+}
+
 export interface ShellHistoryEntry {
   id: string;
   cmd: string;
@@ -69,13 +79,17 @@ export interface VirtualBmcState {
   stateDescription: string;
 
   // Firmware Update
-  fwStage: 'Idle' | 'Uploaded' | 'Verified' | 'Flashed' | 'Rebooted';
+  fwStage: 'Idle' | 'Uploaded' | 'Verified' | 'VerifyFailed' | 'Flashed' | 'Rebooted';
   fwActiveSide: 'a' | 'b';
   fwStandbySide: 'a' | 'b';
-  fwActivation: 'NotReady' | 'Ready' | 'Activating' | 'Active';
+  fwActivation: 'NotReady' | 'Ready' | 'Activating' | 'Active' | 'Failed';
   fwProgress: number;
   fwApplyTime: 'Immediate' | 'OnReset';
+  fwSignatureValid: boolean;
   fwLogLine: string;
+
+  // Structured Logging / SEL
+  loggingEntries: LoggingEntryRecord[];
 
   // D-Bus explorer / protocol & Diagnostics
   selectedSchema: 'Sensor.Value' | 'State.Host';
@@ -126,8 +140,19 @@ export type VirtualBmcAction =
   | { type: 'TOGGLE_LAST_HOST_RUNNING' }
   | { type: 'SET_PLDM_SOFTOFF_INSTALLED'; installed: boolean }
   | { type: 'SET_FW_APPLY_TIME'; applyTime: 'Immediate' | 'OnReset' }
+  | { type: 'SET_FW_SIGNATURE_VALID'; valid: boolean }
   | { type: 'ADVANCE_FW_UPDATE' }
   | { type: 'RESET_FW_UPDATE'; initialActiveSide?: 'a' | 'b' }
+  | {
+      type: 'CREATE_LOGGING_ENTRY';
+      message: string;
+      severity: 'Warning' | 'Critical' | 'Error';
+      source: string;
+      additionalData: string;
+    }
+  | { type: 'TOGGLE_LOGGING_RESOLVED'; id: number }
+  | { type: 'DELETE_LOGGING_ENTRY'; id: number }
+  | { type: 'CLEAR_LOGGING_ENTRIES' }
   | { type: 'SET_SELECTED_SCHEMA'; schema: 'Sensor.Value' | 'State.Host' }
   | { type: 'TOGGLE_EXTRA_PROP' }
   | { type: 'SET_CALL_MODE'; mode: 'async' | 'signal' }

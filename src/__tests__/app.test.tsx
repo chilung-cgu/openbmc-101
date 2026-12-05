@@ -1,9 +1,13 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import App from '../App';
 
 describe('OpenBMC 101 App UI Interactions', () => {
-  it('renders first lesson with analogy card and switches across 3 stage views', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '#');
+  });
+
+  it('renders first lesson with analogy card and switches across 3 stage views', async () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: /1\.1 Yocto Layer/ })).toBeInTheDocument();
@@ -11,7 +15,7 @@ describe('OpenBMC 101 App UI Interactions', () => {
     expect(screen.getByRole('img', { name: /Yocto Layer 與映像組裝視覺圖/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /跨 Repo 互動圖/ }));
-    expect(screen.getByText(/本單元跨 Repo 互動拓撲/)).toBeInTheDocument();
+    expect(await screen.findByText(/本單元跨 Repo 互動拓撲/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /上游 Recipe 與實機指令/ }));
     expect(screen.getByText(/真實上游檔案逐行解剖/)).toBeInTheDocument();
@@ -137,5 +141,44 @@ describe('OpenBMC 101 App UI Interactions', () => {
 
     expect((await screen.findAllByText(/關卡修復通過/)).length).toBeGreaterThan(0);
     expect(screen.getByText('除錯關卡 1/8')).toBeInTheDocument();
+  });
+
+  it('supports v1.1.0 dedicated FruScanner, LoggingSel, Ch3.3 no-PID scope, Ch8.1 signature check, and 15-Repo map', async () => {
+    render(<App />);
+
+    // 1. Ch3.1 FruScannerWorkbench
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /3\.1 FruDevice 掃描/ }));
+    expect(screen.getByRole('img', { name: /FruDevice I2C 匯流排矩陣掃描與 FRU EEPROM 解碼圖/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /blacklist\.json 封鎖 Bus 2/ }));
+    expect(screen.getByText(/Bus Blacklisted/)).toBeInTheDocument();
+
+    // 2. Ch3.3 hides PID oscilloscope prematurely
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /3\.3 dbus-sensors/ }));
+    expect(screen.queryByRole('img', { name: /即時 PID 溫度與風扇 PWM 波形示波器/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/dbus-sensors 屬性與警報閾值狀態契約/)).toBeInTheDocument();
+
+    // 3. Ch4.3 LoggingSelWorkbench
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /4\.3 phosphor-logging 結構化事件與 SEL/ }));
+    expect(screen.getByRole('img', { name: /phosphor-logging 結構化事件與 SEL 管線圖/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /觸發 Host Quiesce 異常/ }));
+    expect(screen.getAllByText(/State\.Host\.Error\.Timeout/).length).toBeGreaterThan(0);
+
+    // 4. Ch8.1 FirmwareUpdateWorkbench RSA signature failure toggle
+    fireEvent.click(screen.getByRole('button', { name: /切換章節目錄/ }));
+    fireEvent.click(screen.getByRole('button', { name: /8\.1 Software\.Version/ }));
+    fireEvent.click(screen.getByRole('button', { name: /RSA-SHA256 驗簽/ }));
+    fireEvent.click(screen.getByRole('button', { name: /推進更新步驟/ }));
+    fireEvent.click(screen.getByRole('button', { name: /推進更新步驟/ }));
+    expect(screen.getByText(/RSA 驗簽失敗 \(已阻擋燒錄\)/)).toBeInTheDocument();
+
+    // 5. Global 15-Repo Overview Map & one-click lesson jump
+    fireEvent.click(screen.getByRole('button', { name: /15-Repo 總覽地圖/ }));
+    expect(await screen.findByText(/全系統 15-Repo 互動總覽地圖/)).toBeInTheDocument();
+    expect((await screen.findAllByText('phosphor-objmgr')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /2\.4 ObjectMapper 全系統通訊錄/ }));
+    expect(screen.getByRole('heading', { name: /2\.4 ObjectMapper 全系統通訊錄/ })).toBeInTheDocument();
   });
 });

@@ -274,10 +274,10 @@ export function computeStateTransition(
 }
 
 export interface FirmwareStepState {
-  stage: 'Idle' | 'Uploaded' | 'Verified' | 'Flashed' | 'Rebooted';
+  stage: 'Idle' | 'Uploaded' | 'Verified' | 'VerifyFailed' | 'Flashed' | 'Rebooted';
   activeSide: 'a' | 'b';
   standbySide: 'a' | 'b';
-  activation: 'NotReady' | 'Ready' | 'Activating' | 'Active';
+  activation: 'NotReady' | 'Ready' | 'Activating' | 'Active' | 'Failed';
   progress: number;
   logLine: string;
 }
@@ -285,6 +285,7 @@ export interface FirmwareStepState {
 export function advanceFirmwareUpdate(
   current: FirmwareStepState,
   applyTime: 'Immediate' | 'OnReset',
+  signatureValid = true,
 ): FirmwareStepState {
   switch (current.stage) {
     case 'Idle':
@@ -296,12 +297,31 @@ export function advanceFirmwareUpdate(
         logLine: 'bmcweb 接收映像並建立 /xyz/openbmc_project/software/<id> (Activation=Ready)',
       };
     case 'Uploaded':
+      if (!signatureValid) {
+        return {
+          ...current,
+          stage: 'VerifyFailed',
+          activation: 'Failed',
+          progress: 40,
+          logLine:
+            '驗簽失敗：publickey RSA-SHA256 簽章比對不符，phosphor-image-updater 已拒絕燒錄並保護備用分區！',
+        };
+      }
       return {
         ...current,
         stage: 'Verified',
         activation: 'Activating',
         progress: 50,
         logLine: 'phosphor-image-updater 依 /etc/activationdata/*/publickey 驗簽通過',
+      };
+    case 'VerifyFailed':
+      return {
+        stage: 'Idle',
+        activeSide: current.activeSide,
+        standbySide: current.standbySide,
+        activation: 'NotReady',
+        progress: 0,
+        logLine: '已清除驗簽失敗映像，待命中',
       };
     case 'Verified':
       return {

@@ -41,7 +41,9 @@ export interface CoreRepoMeta {
 export type WorkbenchKind =
   | 'yocto-build'
   | 'dbus-explorer'
+  | 'fru-scanner'
   | 'sensor-pid'
+  | 'logging-sel'
   | 'state-targets'
   | 'protocol-trace'
   | 'fw-update';
@@ -60,6 +62,16 @@ export interface DbusExplorerConfig {
   focusInterface: string;
 }
 
+export interface FruScannerConfig {
+  kind: 'fru-scanner';
+  defaultBus: number;
+  defaultAddr: string;
+}
+
+export interface LoggingSelConfig {
+  kind: 'logging-sel';
+}
+
 export interface SensorPidConfig {
   kind: 'sensor-pid';
   defaultTempC: number;
@@ -67,6 +79,7 @@ export interface SensorPidConfig {
   criticalHighC: number;
   targetTempC: number;
   fruPresent: boolean;
+  showPidOscilloscope?: boolean;
 }
 
 export interface StateTargetsConfig {
@@ -95,12 +108,15 @@ export interface FwUpdateConfig {
   kind: 'fw-update';
   initialActiveSide: 'a' | 'b';
   defaultApplyTime: 'Immediate' | 'OnReset';
+  showSignatureToggle?: boolean;
 }
 
 export type WorkbenchConfig =
   | YoctoBuildConfig
   | DbusExplorerConfig
+  | FruScannerConfig
   | SensorPidConfig
+  | LoggingSelConfig
   | StateTargetsConfig
   | ProtocolTraceConfig
   | FwUpdateConfig;
