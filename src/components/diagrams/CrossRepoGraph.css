@@ -34,15 +34,55 @@
   border-color: #1f5ea8;
 }
 
+.cross-repo-tool-btn.is-active {
+  background: #e7f0fc;
+  border-color: #1f5ea8;
+  color: #153c6e;
+}
+
 .cross-repo-flow-wrap {
   position: relative;
   width: 100%;
-  min-height: 480px;
-  height: 500px;
+  min-height: 440px;
+  height: clamp(480px, 58vh, 640px);
   border-radius: 12px;
   border: 1px solid #ddd0b8;
   background: #fbf5e9;
   overflow: hidden;
+}
+
+.cross-repo-flow-wrap.is-overview {
+  min-height: 520px;
+  height: clamp(560px, 68vh, 760px);
+}
+
+.cross-repo-fullscreen-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(24, 32, 48, 0.52);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.cross-repo-fullscreen-modal {
+  width: 94vw;
+  height: 88vh;
+  max-width: 1760px;
+  display: flex;
+  flex-direction: column;
+  padding: 1rem 1.2rem;
+  box-shadow: 0 20px 52px rgba(15, 23, 42, 0.32);
+}
+
+.cross-repo-fullscreen-modal .cross-repo-flow-wrap,
+.cross-repo-fullscreen-modal .cross-repo-flow-wrap.is-overview {
+  flex: 1;
+  min-height: 0;
+  height: auto;
 }
 
 .cross-repo-flow-loading {
@@ -70,11 +110,11 @@
 
 .cross-repo-layer-badge {
   position: absolute;
-  top: 8px;
-  left: 12px;
+  top: 7px;
+  left: 11px;
   display: inline-flex;
   align-items: center;
-  padding: 3px 10px;
+  padding: 2px 10px;
   border-radius: 999px;
   border: 1px solid #d7c9b0;
   background: #f5ecdc;
@@ -90,7 +130,7 @@
   border-radius: 12px;
   border: 1.5px solid #c9bba3;
   background: #fffdf8;
-  padding: 9px 12px;
+  padding: 7px 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -120,7 +160,7 @@
 }
 
 .cross-repo-node.is-dimmed {
-  opacity: 0.42;
+  opacity: 0.58;
 }
 
 .cross-repo-node-prefix {
@@ -131,10 +171,10 @@
 }
 
 .cross-repo-node-title {
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 800;
   color: #1a2438;
-  line-height: 1.25;
+  line-height: 1.22;
   text-align: center;
   white-space: nowrap;
 }
@@ -171,9 +211,9 @@
   background: #fffdf8;
   color: #24304a;
   padding: 4px 10px;
-  font-size: 0.69rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.24;
   text-align: center;
   box-shadow: 0 2px 6px rgba(36, 48, 74, 0.1);
   cursor: pointer;
@@ -194,7 +234,7 @@
 }
 
 .cross-repo-edge-pill.is-dimmed {
-  opacity: 0.38;
+  opacity: 0.52;
 }
 
 .cross-repo-flow-wrap .react-flow__controls {

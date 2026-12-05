@@ -1,9 +1,17 @@
 import { useState } from 'react';
-import { Check, Copy, FileCode2, Terminal, GitBranch, Layers } from 'lucide-react';
+import { Check, Copy, FileCode2, Terminal, GitBranch, Layers, Play } from 'lucide-react';
 import type { LessonSpec } from '../../types/curriculum';
 import { CORE_REPOS } from '../../data/repos';
+import { useVirtualBmc } from '../../context/VirtualBmcContext';
+import { canRunInVirtualShell } from '../../lib/bmcShell';
 
-export function UpstreamRefPanel({ lesson }: { lesson: LessonSpec }) {
+interface UpstreamRefPanelProps {
+  lesson: LessonSpec;
+  onRunInShell?: (cmd: string) => void;
+}
+
+export function UpstreamRefPanel({ lesson, onRunInShell }: UpstreamRefPanelProps) {
+  const { state, runCommand } = useVirtualBmc();
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
   const handleCopy = async (cmd: string, idx: number) => {
@@ -121,24 +129,42 @@ export function UpstreamRefPanel({ lesson }: { lesson: LessonSpec }) {
           <span>通用 OpenBMC 實機查驗指令</span>
         </div>
         <div className="cli-list">
-          {lesson.upstreamRef.cliCommands.map((item, idx) => (
-            <div key={item.cmd} className="cli-item">
-              <div className="cli-purpose">{item.purpose}</div>
-              <div className="cli-cmd-row">
-                <code>{item.cmd}</code>
-                <button
-                  type="button"
-                  className="copy-btn"
-                  onClick={() => handleCopy(item.cmd, idx)}
-                  aria-label="複製指令"
-                >
-                  {copiedIndex === idx ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedIndex === idx ? '已複製' : '複製'}</span>
-                </button>
+          {lesson.upstreamRef.cliCommands.map((item, idx) => {
+            const runnable = canRunInVirtualShell(item.cmd, state);
+            return (
+              <div key={item.cmd} className="cli-item">
+                <div className="cli-purpose">{item.purpose}</div>
+                <div className="cli-cmd-row">
+                  <code>{item.cmd}</code>
+                  <div className="cli-cmd-actions">
+                    {runnable && (
+                      <button
+                        type="button"
+                        className="run-shell-btn"
+                        onClick={() => {
+                          runCommand(item.cmd);
+                          onRunInShell?.(item.cmd);
+                        }}
+                      >
+                        <Play size={13} />
+                        <span>在虛擬 Shell 執行</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="copy-btn"
+                      onClick={() => handleCopy(item.cmd, idx)}
+                      aria-label="複製指令"
+                    >
+                      {copiedIndex === idx ? <Check size={14} /> : <Copy size={14} />}
+                      <span>{copiedIndex === idx ? '已複製' : '複製'}</span>
+                    </button>
+                  </div>
+                </div>
+                <pre className="wb-code-block">{item.sampleOutput}</pre>
               </div>
-              <pre className="wb-code-block">{item.sampleOutput}</pre>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

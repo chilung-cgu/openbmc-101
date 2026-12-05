@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Pause, Play, RotateCcw, ShieldAlert } from 'lucide-react';
 import type { ProtocolTraceConfig } from '../../types/curriculum';
-import { estimateTextWidth } from '../../lib/graphLayout';
+import { estimateTextWidth } from '../../lib/textMetrics';
 import { useVirtualBmc } from '../../context/VirtualBmcContext';
 import './workbench-v1.css';
 

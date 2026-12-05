@@ -181,4 +181,52 @@ describe('OpenBMC 101 App UI Interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: /2\.4 ObjectMapper 全系統通訊錄/ }));
     expect(screen.getByRole('heading', { name: /2\.4 ObjectMapper 全系統通訊錄/ })).toBeInTheDocument();
   });
+
+  it('supports v1.2.0 CrossRepoGraph fullscreen/focus reset, wide-stage toggle, Ctrl+K search, and one-click UpstreamRef shell execution', async () => {
+    render(<App />);
+
+    // 1. Ctrl+K opens drawer and full-text searches blacklist.json -> Ch3.1
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const searchInput = screen.getByLabelText('搜尋課程');
+    fireEvent.change(searchInput, { target: { value: 'blacklist.json' } });
+    expect(screen.getByRole('button', { name: /3\.1 FruDevice 掃描/ })).toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: 'pldmSoftPowerOff' } });
+    expect(screen.getByRole('button', { name: /7\.4 PLDM 與 IPMI/ })).toBeInTheDocument();
+    fireEvent.change(searchInput, { target: { value: '' } });
+
+    // Select 1.3 U-Boot lesson and test UpstreamRefPanel -> Run in Virtual BMC Shell
+    fireEvent.click(screen.getByRole('button', { name: /1\.3 U-Boot 與雙映像 bootside 切換/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /上游 Recipe 與實機指令/ }));
+    const runButtons = screen.getAllByRole('button', { name: /在虛擬 Shell 執行/ });
+    expect(runButtons.length).toBeGreaterThan(0);
+    fireEvent.click(runButtons[0]);
+
+    // Switches back to workbench tab and prints command output inside Virtual BMC Shell
+    expect(screen.getByRole('tab', { name: /互動模擬工作台/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByText(/bootside=/).length).toBeGreaterThan(0);
+
+    // 2. Wide-stage focus toggle hides & restores LessonGuide
+    const wideBtn = screen.getByRole('button', { name: /寬螢幕舞台/ });
+    fireEvent.click(wideBtn);
+    expect(screen.queryByText(/生活類比：/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /顯示右側導讀/ }));
+    expect(screen.getByText(/生活類比：/)).toBeInTheDocument();
+
+    // 3. CrossRepoGraph focus & fullscreen modal + Escape close
+    fireEvent.click(screen.getByRole('tab', { name: /跨 Repo 互動圖/ }));
+    expect(await screen.findByRole('button', { name: /全螢幕展開/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /全螢幕展開/ }));
+    expect(screen.getByRole('dialog', { name: /跨 Repo 互動圖全螢幕檢視/ })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: /跨 Repo 互動圖全螢幕檢視/ })).not.toBeInTheDocument();
+
+    // Selecting an edge focuses & reveals 顯示全部 button, which resets focus
+    const edgeTrigger = screen.getByText(/燒錄備用分區後寫入/);
+    fireEvent.click(edgeTrigger);
+    const showAllBtn = screen.getByRole('button', { name: /顯示全部/ });
+    fireEvent.click(showAllBtn);
+    expect(screen.queryByRole('button', { name: /顯示全部/ })).not.toBeInTheDocument();
+  });
 });

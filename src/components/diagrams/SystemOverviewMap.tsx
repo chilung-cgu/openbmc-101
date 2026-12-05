@@ -48,6 +48,7 @@ export function SystemOverviewMap({
       <CrossRepoGraph
         involvedRepoIds={ALL_CORE_REPO_IDS}
         edges={SYSTEM_OVERVIEW_EDGES}
+        variant="overview"
         onSelectRepoChange={setSelectedRepoId}
       />
 

@@ -49,9 +49,10 @@ pre {
   top: 0;
   z-index: 30;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.55rem 1rem;
   padding: 0.65rem 1.4rem;
   background: rgba(246, 237, 221, 0.92);
   backdrop-filter: blur(8px);
@@ -61,8 +62,23 @@ pre {
 .top-nav-left,
 .top-nav-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.55rem;
+}
+
+.nav-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.05rem 0.36rem;
+  border-radius: 5px;
+  border: 1px solid #d5c7af;
+  background: #f5ecdc;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
 .brand-inline {
@@ -302,6 +318,23 @@ pre {
   cursor: pointer;
 }
 
+.lesson-btn-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.12rem;
+}
+
+.lesson-match-hint {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--accent-blue);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .lesson-btn:hover {
   background: #eadcc4;
 }
@@ -368,6 +401,10 @@ pre {
   align-items: start;
 }
 
+.lesson-workspace.is-wide-stage {
+  grid-template-columns: 1fr;
+}
+
 .stage-pane {
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
@@ -409,6 +446,11 @@ pre {
   color: var(--accent-blue);
   border-color: var(--border-hairline);
   box-shadow: 0 1px 3px rgba(36, 48, 74, 0.06);
+}
+
+.stage-tab-wide {
+  margin-left: auto;
+  font-size: 0.8rem;
 }
 
 .stage-body {
@@ -866,6 +908,33 @@ pre {
   word-break: break-all;
 }
 
+.cli-cmd-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.run-shell-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.38rem 0.68rem;
+  border-radius: 7px;
+  border: 1px solid #96cbb8;
+  background: var(--accent-green-soft);
+  color: var(--accent-green);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.run-shell-btn:hover {
+  background: var(--accent-green);
+  border-color: var(--accent-green);
+  color: #ffffff;
+}
+
 .guide-pane {
   display: flex;
   flex-direction: column;
@@ -1021,9 +1090,38 @@ pre {
     grid-template-columns: 1fr;
   }
 
+  .stage-tab-wide {
+    display: none;
+  }
+
   .wb-grid-2,
   .wb-grid-3 {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .top-nav-bar {
+    padding: 0.55rem 0.85rem;
+    gap: 0.45rem;
+  }
+
+  .main-area {
+    padding: 0.85rem 0.85rem 1.8rem;
+  }
+
+  .nav-kbd {
+    display: none;
+  }
+
+  .cli-cmd-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .cli-cmd-actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 

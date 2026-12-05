@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   BaseEdge,
@@ -18,7 +18,7 @@ import {
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ExternalLink, Maximize2, Network, RefreshCw } from 'lucide-react';
+import { Expand, ExternalLink, Eye, Maximize2, Minimize2, Network, RefreshCw } from 'lucide-react';
 import type { CoreRepoId, CrossRepoEdge } from '../../types/curriculum';
 import { CORE_REPOS } from '../../data/repos';
 import { computeElkCrossRepoLayout, type ElkCrossRepoLayout } from '../../lib/elkGraphLayout';
@@ -27,6 +27,7 @@ import './CrossRepoGraph.css';
 interface Props {
   involvedRepoIds: CoreRepoId[];
   edges: CrossRepoEdge[];
+  variant?: 'lesson' | 'overview';
   onSelectRepoChange?: (repoId: CoreRepoId) => void;
 }
 
@@ -65,6 +66,34 @@ type RepoNodeType = Node<RepoNodeData, 'repoNode'>;
 type FlowNode = LayerGroupNodeType | RepoNodeType;
 type ProtocolEdgeType = Edge<ProtocolEdgeData, 'protocolEdge'>;
 
+function mapSourceHandleId(side: 'top' | 'bottom' | 'left' | 'right'): string {
+  switch (side) {
+    case 'top':
+      return 'top-src';
+    case 'left':
+      return 'left-src';
+    case 'right':
+      return 'right';
+    case 'bottom':
+    default:
+      return 'bottom';
+  }
+}
+
+function mapTargetHandleId(side: 'top' | 'bottom' | 'left' | 'right'): string {
+  switch (side) {
+    case 'top':
+      return 'top';
+    case 'left':
+      return 'left';
+    case 'right':
+      return 'right-tgt';
+    case 'bottom':
+    default:
+      return 'bottom-tgt';
+  }
+}
+
 function LayerGroupNode({ data }: NodeProps<LayerGroupNodeType>) {
   return (
     <div className="cross-repo-layer-group">
@@ -99,7 +128,9 @@ function RepoNode({ data }: NodeProps<RepoNodeType>) {
       <Handle id="top" type="target" position={Position.Top} className="cross-repo-handle" />
       <Handle id="top-src" type="source" position={Position.Top} className="cross-repo-handle" />
       <Handle id="left" type="target" position={Position.Left} className="cross-repo-handle" />
+      <Handle id="left-src" type="source" position={Position.Left} className="cross-repo-handle" />
       <Handle id="right" type="source" position={Position.Right} className="cross-repo-handle" />
+      <Handle id="right-tgt" type="target" position={Position.Right} className="cross-repo-handle" />
 
       {data.prefix && <div className="cross-repo-node-prefix">{data.prefix}</div>}
       <div className="cross-repo-node-title">{data.basename}</div>
@@ -118,8 +149,8 @@ function ProtocolEdge({ id, data, markerEnd }: EdgeProps<ProtocolEdgeType>) {
 
   const pillCx = data.pillX + data.pillW / 2;
   const pillCy = data.pillY + data.pillH / 2;
-  const strokeColor = data.isHighlighted ? '#1f5ea8' : '#8b9ab2';
-  const opacity = data.isDimmed ? 0.34 : 1;
+  const strokeColor = data.isHighlighted ? '#1f5ea8' : '#73859e';
+  const opacity = data.isDimmed ? 0.52 : 1;
 
   const pillCls = [
     'cross-repo-edge-pill',
@@ -138,7 +169,7 @@ function ProtocolEdge({ id, data, markerEnd }: EdgeProps<ProtocolEdgeType>) {
         className={data.isHighlighted ? 'wire-flow' : undefined}
         style={{
           stroke: strokeColor,
-          strokeWidth: data.isHighlighted ? 2.4 : 1.5,
+          strokeWidth: data.isHighlighted ? 2.4 : 1.6,
           strokeDasharray: data.isHighlighted ? '6 4' : undefined,
           opacity,
           transition: 'stroke 0.16s ease, stroke-width 0.16s ease, opacity 0.16s ease',
@@ -188,23 +219,32 @@ const EDGE_TYPES: EdgeTypes = {
 interface InnerFlowProps {
   involvedRepoIds: CoreRepoId[];
   edges: CrossRepoEdge[];
-  selectedRepoId: CoreRepoId;
+  variant: 'lesson' | 'overview';
+  selectedRepoId: CoreRepoId | null;
   selectedEdgeIdx: number | null;
+  isFullscreen: boolean;
   onSelectRepo: (repoId: CoreRepoId) => void;
   onSelectEdge: (edgeIdx: number, from: CoreRepoId) => void;
+  onClearFocus: () => void;
+  onToggleFullscreen: () => void;
 }
 
 function CrossRepoFlowCanvas({
   involvedRepoIds,
   edges,
+  variant,
   selectedRepoId,
   selectedEdgeIdx,
+  isFullscreen,
   onSelectRepo,
   onSelectEdge,
+  onClearFocus,
+  onToggleFullscreen,
 }: InnerFlowProps) {
-  const { fitView } = useReactFlow();
+  const { fitBounds } = useReactFlow();
   const [layout, setLayout] = useState<ElkCrossRepoLayout | null>(null);
   const [layoutNonce, setLayoutNonce] = useState(0);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -218,27 +258,56 @@ function CrossRepoFlowCanvas({
     };
   }, [involvedRepoIds, edges, layoutNonce]);
 
+  const applyFitBounds = useCallback(
+    (duration = 180) => {
+      if (!layout) return;
+      try {
+        fitBounds(
+          { x: 0, y: 0, width: layout.width, height: layout.height },
+          { padding: 0.05, duration },
+        );
+      } catch {
+        // Ignore fitBounds calls before container dimensions initialize (e.g. headless JSDOM)
+      }
+    },
+    [fitBounds, layout],
+  );
+
   useEffect(() => {
     if (!layout) return;
     let timer = 0;
     const raf = window.requestAnimationFrame(() => {
       timer = window.setTimeout(() => {
-        fitView({ padding: 0.1, duration: 180 });
-      }, 40);
+        applyFitBounds(180);
+      }, 45);
     });
     return () => {
       window.cancelAnimationFrame(raf);
       if (timer) window.clearTimeout(timer);
     };
-  }, [layout, fitView]);
+  }, [layout, isFullscreen, applyFitBounds]);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || !layout || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      applyFitBounds(0);
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, [layout, applyFitBounds]);
 
   const handleResetView = useCallback(() => {
-    fitView({ padding: 0.1, duration: 220 });
-  }, [fitView]);
+    applyFitBounds(220);
+  }, [applyFitBounds]);
 
   const handleRelayout = useCallback(() => {
     setLayoutNonce((n) => n + 1);
   }, []);
+
+  const hasFocus = selectedRepoId !== null || selectedEdgeIdx !== null;
 
   const { flowNodes, flowEdges } = useMemo(() => {
     if (!layout) {
@@ -253,7 +322,7 @@ function CrossRepoFlowCanvas({
       highlightedEdgeIndices.add(selectedEdgeIdx);
       connectedNodeIds.add(targetEdge.from);
       connectedNodeIds.add(targetEdge.to);
-    } else {
+    } else if (selectedRepoId !== null) {
       connectedNodeIds.add(selectedRepoId);
       edges.forEach((edge, idx) => {
         if (edge.from === selectedRepoId || edge.to === selectedRepoId) {
@@ -283,9 +352,9 @@ function CrossRepoFlowCanvas({
       const parentGroup = groupPosMap.get(node.layer);
       const relX = parentGroup ? node.x - parentGroup.x : node.x;
       const relY = parentGroup ? node.y - parentGroup.y : node.y;
-      const isSelected = node.id === selectedRepoId && selectedEdgeIdx === null;
-      const isConnected = connectedNodeIds.has(node.id);
-      const isDimmed = hasEdges && !isSelected && !isConnected;
+      const isSelected = selectedRepoId !== null && node.id === selectedRepoId && selectedEdgeIdx === null;
+      const isConnected = hasFocus && connectedNodeIds.has(node.id);
+      const isDimmed = hasFocus && hasEdges && !isSelected && !isConnected;
 
       return {
         id: node.id,
@@ -310,18 +379,20 @@ function CrossRepoFlowCanvas({
     });
 
     const flowEdgeList: ProtocolEdgeType[] = layout.edges.map((el) => {
-      const isHighlighted = highlightedEdgeIndices.has(el.index);
-      const isDimmed = hasEdges && !isHighlighted;
+      const isHighlighted = hasFocus && highlightedEdgeIndices.has(el.index);
+      const isDimmed = hasFocus && hasEdges && !isHighlighted;
       return {
         id: el.id,
         type: 'protocolEdge',
         source: el.edge.from,
         target: el.edge.to,
+        sourceHandle: mapSourceHandleId(el.sourceHandle),
+        targetHandle: mapTargetHandleId(el.targetHandle),
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          color: isHighlighted ? '#1f5ea8' : '#8b9ab2',
-          width: 16,
-          height: 16,
+          color: isHighlighted ? '#1f5ea8' : '#73859e',
+          width: 15,
+          height: 15,
         },
         zIndex: isHighlighted ? 4 : 2,
         data: {
@@ -344,16 +415,29 @@ function CrossRepoFlowCanvas({
       flowNodes: [...groupNodes, ...repoNodes],
       flowEdges: flowEdgeList,
     };
-  }, [layout, edges, selectedRepoId, selectedEdgeIdx, onSelectRepo, onSelectEdge]);
+  }, [layout, edges, hasFocus, selectedRepoId, selectedEdgeIdx, onSelectRepo, onSelectEdge]);
+
+  const wrapCls = [
+    'cross-repo-flow-wrap',
+    variant === 'overview' ? 'is-overview' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <>
       <div className="cross-repo-toolbar">
         <div className="wb-card-title" style={{ marginBottom: 0 }}>
           <Network size={16} />
-          <span>本單元跨 Repo 互動拓撲（點擊節點或連線查看詳情）</span>
+          <span>本單元跨 Repo 互動拓撲（點擊節點或連線聚焦路徑，點空白處顯示全部）</span>
         </div>
         <div className="cross-repo-toolbar-actions">
+          {hasFocus && (
+            <button type="button" className="cross-repo-tool-btn is-active" onClick={onClearFocus}>
+              <Eye size={13} />
+              <span>顯示全部</span>
+            </button>
+          )}
           <button type="button" className="cross-repo-tool-btn" onClick={handleResetView}>
             <Maximize2 size={13} />
             <span>重置視角</span>
@@ -362,23 +446,30 @@ function CrossRepoFlowCanvas({
             <RefreshCw size={13} />
             <span>重新自動排佈</span>
           </button>
+          <button
+            type="button"
+            className={`cross-repo-tool-btn ${isFullscreen ? 'is-active' : ''}`}
+            onClick={onToggleFullscreen}
+          >
+            {isFullscreen ? <Minimize2 size={13} /> : <Expand size={13} />}
+            <span>{isFullscreen ? '關閉全螢幕 (Esc)' : '全螢幕展開'}</span>
+          </button>
         </div>
       </div>
 
-      <div className="cross-repo-flow-wrap" role="img" aria-label="OpenBMC 跨儲存庫互動圖">
+      <div ref={wrapRef} className={wrapCls} role="region" aria-label="OpenBMC 跨儲存庫互動圖">
         {!layout && <div className="cross-repo-flow-loading">正在計算 ELK 互動拓撲佈局…</div>}
         <ReactFlow
           nodes={flowNodes}
           edges={flowEdges}
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
-          fitView
-          fitViewOptions={{ padding: 0.1 }}
-          minZoom={0.3}
-          maxZoom={1.75}
+          minZoom={0.28}
+          maxZoom={1.9}
           nodesDraggable={false}
           nodesConnectable={false}
           proOptions={{ hideAttribution: true }}
+          onPaneClick={onClearFocus}
           onEdgeClick={(_event, edge) => {
             if (edge.data) {
               onSelectEdge(edge.data.edgeIndex, edge.data.from);
@@ -386,30 +477,51 @@ function CrossRepoFlowCanvas({
           }}
         >
           <Background color="#ddd0b8" gap={20} size={1.2} />
-          <Controls showInteractive={false} />
+          <Controls showInteractive={false} showFitView={false} />
         </ReactFlow>
       </div>
     </>
   );
 }
 
-export function CrossRepoGraph({ involvedRepoIds, edges, onSelectRepoChange }: Props) {
-  const [selectedRepoId, setSelectedRepoId] = useState<CoreRepoId>(involvedRepoIds[0] ?? 'openbmc');
+export function CrossRepoGraph({
+  involvedRepoIds,
+  edges,
+  variant = 'lesson',
+  onSelectRepoChange,
+}: Props) {
+  const [selectedRepoId, setSelectedRepoId] = useState<CoreRepoId | null>(null);
   const [selectedEdgeIdx, setSelectedEdgeIdx] = useState<number | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
-    const initial = involvedRepoIds[0] ?? 'openbmc';
-    setSelectedRepoId(initial);
+    setSelectedRepoId(null);
     setSelectedEdgeIdx(null);
   }, [involvedRepoIds]);
 
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullscreen]);
+
   const handleSelectRepo = useCallback(
     (repoId: CoreRepoId) => {
+      if (selectedRepoId === repoId && selectedEdgeIdx === null) {
+        setSelectedRepoId(null);
+        setSelectedEdgeIdx(null);
+        return;
+      }
       setSelectedRepoId(repoId);
       setSelectedEdgeIdx(null);
       onSelectRepoChange?.(repoId);
     },
-    [onSelectRepoChange],
+    [onSelectRepoChange, selectedEdgeIdx, selectedRepoId],
   );
 
   const handleSelectEdge = useCallback(
@@ -421,27 +533,59 @@ export function CrossRepoGraph({ involvedRepoIds, edges, onSelectRepoChange }: P
     [onSelectRepoChange],
   );
 
-  const selectedRepo = CORE_REPOS[selectedRepoId] ?? CORE_REPOS[involvedRepoIds[0]];
+  const handleClearFocus = useCallback(() => {
+    setSelectedRepoId(null);
+    setSelectedEdgeIdx(null);
+  }, []);
+
+  const detailRepoId = selectedRepoId ?? involvedRepoIds[0] ?? 'openbmc';
+  const selectedRepo = CORE_REPOS[detailRepoId] ?? CORE_REPOS.openbmc;
+
+  const canvasCard = (
+    <div
+      className={isFullscreen ? 'wb-card cross-repo-fullscreen-modal' : 'wb-card'}
+      role={isFullscreen ? 'dialog' : undefined}
+      aria-modal={isFullscreen ? true : undefined}
+      aria-label={isFullscreen ? '跨 Repo 互動圖全螢幕檢視' : undefined}
+      onClick={isFullscreen ? (e) => e.stopPropagation() : undefined}
+    >
+      <ReactFlowProvider>
+        <CrossRepoFlowCanvas
+          involvedRepoIds={involvedRepoIds}
+          edges={edges}
+          variant={variant}
+          selectedRepoId={selectedRepoId}
+          selectedEdgeIdx={selectedEdgeIdx}
+          isFullscreen={isFullscreen}
+          onSelectRepo={handleSelectRepo}
+          onSelectEdge={handleSelectEdge}
+          onClearFocus={handleClearFocus}
+          onToggleFullscreen={() => setIsFullscreen((v) => !v)}
+        />
+      </ReactFlowProvider>
+    </div>
+  );
 
   return (
     <div className="wb-stack">
-      <div className="wb-card">
-        <ReactFlowProvider>
-          <CrossRepoFlowCanvas
-            involvedRepoIds={involvedRepoIds}
-            edges={edges}
-            selectedRepoId={selectedRepoId}
-            selectedEdgeIdx={selectedEdgeIdx}
-            onSelectRepo={handleSelectRepo}
-            onSelectEdge={handleSelectEdge}
-          />
-        </ReactFlowProvider>
-      </div>
+      {isFullscreen ? (
+        <div
+          className="cross-repo-fullscreen-backdrop"
+          onClick={() => setIsFullscreen(false)}
+        >
+          {canvasCard}
+        </div>
+      ) : (
+        canvasCard
+      )}
 
       <div className="wb-grid-2">
         <div className="wb-card">
           <div className="wb-card-title">
-            <span>選取 Repo：{selectedRepo.name}</span>
+            <span>
+              {selectedRepoId ? '選取 Repo：' : '主要 Repo 焦點：'}
+              {selectedRepo.name}
+            </span>
             <a
               className="repo-ext-link"
               href={`https://github.com/${selectedRepo.githubSlug}`}
@@ -492,8 +636,8 @@ export function CrossRepoGraph({ involvedRepoIds, edges, onSelectRepoChange }: P
                 key={`${edge.from}-${edge.to}-${idx}`}
                 className={
                   selectedEdgeIdx === idx ||
-                  edge.from === selectedRepoId ||
-                  edge.to === selectedRepoId
+                  (selectedRepoId !== null &&
+                    (edge.from === selectedRepoId || edge.to === selectedRepoId))
                     ? 'is-focused'
                     : ''
                 }

@@ -102,6 +102,21 @@ function getKnownObjects(state: VirtualBmcState): {
       service: 'xyz.openbmc_project.EntityManager',
       active: objMapperActive && isEntityProbeMatched(state),
     },
+    {
+      path: `/xyz/openbmc_project/FruDevice/${state.fruProductName}`,
+      service: 'xyz.openbmc_project.FruDevice',
+      active: objMapperActive && isFruDetected(state),
+    },
+    {
+      path: '/xyz/openbmc_project/pldm',
+      service: 'xyz.openbmc_project.PLDM',
+      active: objMapperActive && state.services['pldmd.service'] === 'active',
+    },
+    {
+      path: `/xyz/openbmc_project/software/side_${state.activeBootSide}`,
+      service: 'xyz.openbmc_project.Software.BMC.Updater',
+      active: objMapperActive,
+    },
     ...state.loggingEntries.map((entry) => ({
       path: `/xyz/openbmc_project/logging/entry/${entry.id}`,
       service: 'xyz.openbmc_project.Logging',
@@ -378,6 +393,17 @@ function handleMapper(args: string[], state: VirtualBmcState): ShellCommandResul
   return err('Usage: mapper get-service <objectPath> | mapper subtree <rootPath>');
 }
 
+function normalizeBusctlService(svc: string): string {
+  return svc === 'xyz.openbmc_project.State.Host0' ? 'xyz.openbmc_project.State.Host' : svc;
+}
+
+function normalizeBusctlPath(objectPath: string): string {
+  if (objectPath.toLowerCase() === '/xyz/openbmc_project/sensors/temperature/inlet_temp') {
+    return '/xyz/openbmc_project/sensors/temperature/inlet_temp';
+  }
+  return objectPath;
+}
+
 function handleBusctl(args: string[], state: VirtualBmcState): ShellCommandResult {
   if (args.length === 0) {
     return err('Usage: busctl <list|tree|introspect|get-property|set-property> ...');
@@ -403,7 +429,7 @@ function handleBusctl(args: string[], state: VirtualBmcState): ShellCommandResul
   }
 
   if (sub === 'tree' && args.length === 2) {
-    const svc = args[1];
+    const svc = normalizeBusctlService(args[1]);
     const objects = getKnownObjects(state)
       .filter((obj) => obj.service === svc && obj.active)
       .map((obj) => `└─ ${obj.path}`);
@@ -414,7 +440,8 @@ function handleBusctl(args: string[], state: VirtualBmcState): ShellCommandResul
   }
 
   if (sub === 'introspect' && args.length === 3) {
-    const [, svc, path] = args;
+    const svc = normalizeBusctlService(args[1]);
+    const path = normalizeBusctlPath(args[2]);
     if (
       svc === 'xyz.openbmc_project.HwmonTempSensor' &&
       path === '/xyz/openbmc_project/sensors/temperature/inlet_temp'
@@ -461,7 +488,10 @@ function handleBusctl(args: string[], state: VirtualBmcState): ShellCommandResul
   }
 
   if (sub === 'get-property' && args.length === 5) {
-    const [, svc, path, iface, prop] = args;
+    const svc = normalizeBusctlService(args[1]);
+    const path = normalizeBusctlPath(args[2]);
+    const iface = args[3];
+    const prop = args[4];
     if (
       svc === 'xyz.openbmc_project.HwmonTempSensor' &&
       path === '/xyz/openbmc_project/sensors/temperature/inlet_temp'
@@ -524,7 +554,12 @@ function handleBusctl(args: string[], state: VirtualBmcState): ShellCommandResul
   }
 
   if (sub === 'set-property' && args.length === 7) {
-    const [, svc, path, iface, prop, sig, rawVal] = args;
+    const svc = normalizeBusctlService(args[1]);
+    const path = normalizeBusctlPath(args[2]);
+    const iface = args[3];
+    const prop = args[4];
+    const sig = args[5];
+    const rawVal = args[6];
     if (
       svc === 'xyz.openbmc_project.State.FanCtrl' &&
       path === '/xyz/openbmc_project/settings/fanctrl/zone0' &&
@@ -659,23 +694,33 @@ export function resolveServiceUnitName(
 }
 
 function handleSystemctl(args: string[], state: VirtualBmcState): ShellCommandResult {
-  if (args.length !== 2) {
+  if (args.length < 2) {
     return err('Usage: systemctl <status|start|restart|stop> <unit>');
   }
-  const [sub, rawUnit] = args;
+  const [sub, ...unitArgs] = args;
+  if (sub === 'status') {
+    const output: string[] = [];
+    for (const rawUnit of unitArgs) {
+      const unit = resolveServiceUnitName(rawUnit, state.services);
+      if (!unit) {
+        return err(`Unit ${rawUnit} could not be found.`);
+      }
+      const currentStatus: ServiceStatus = state.services[unit];
+      output.push(
+        `● ${unit}`,
+        `   Active: ${currentStatus === 'active' ? 'active (running)' : currentStatus}`,
+      );
+    }
+    return { output, actions: [] };
+  }
+
+  if (unitArgs.length !== 1) {
+    return err('Usage: systemctl <status|start|restart|stop> <unit>');
+  }
+  const rawUnit = unitArgs[0];
   const unit = resolveServiceUnitName(rawUnit, state.services);
   if (!unit) {
     return err(`Unit ${rawUnit} could not be found.`);
-  }
-  const currentStatus: ServiceStatus = state.services[unit];
-  if (sub === 'status') {
-    return {
-      output: [
-        `● ${unit}`,
-        `   Active: ${currentStatus === 'active' ? 'active (running)' : currentStatus}`,
-      ],
-      actions: [],
-    };
   }
   if (sub === 'start') {
     return {
@@ -847,6 +892,15 @@ export function executeBmcShellCommand(
     default:
       return err(`sh: ${cmd}: command not found (輸入 help 查看支援指令)`);
   }
+}
+
+export function canRunInVirtualShell(rawInput: string, state: VirtualBmcState): boolean {
+  const trimmed = rawInput.trim();
+  if (!trimmed || UNSAFE_SHELL_PATTERN.test(trimmed) || /<[^>\s]+>/.test(trimmed)) {
+    return false;
+  }
+  const probe = executeBmcShellCommand(trimmed, state);
+  return !probe.isError;
 }
 
 export function getQuickCommandsForLesson(lesson: LessonSpec): { label: string; cmd: string }[] {

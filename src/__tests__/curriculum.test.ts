@@ -9,8 +9,10 @@ import {
   simulateAcPowerRestore,
   simulateUbootBoot,
 } from '../lib/simulators';
-import { computeCrossRepoLayout, estimateTextWidth } from '../lib/graphLayout';
+import { estimateTextWidth } from '../lib/textMetrics';
 import { computeElkCrossRepoLayout } from '../lib/elkGraphLayout';
+import { matchesLessonSearch } from '../lib/lessonSearch';
+import { canRunInVirtualShell } from '../lib/bmcShell';
 import { ALL_CORE_REPO_IDS, SYSTEM_OVERVIEW_EDGES } from '../data/systemGraph';
 import { formatAppHash, parseAppHash } from '../lib/urlHash';
 import { createInitialVirtualBmcState, virtualBmcReducer } from '../lib/virtualBmc';
@@ -154,171 +156,6 @@ function rectsOverlap(
     Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0
   );
 }
-
-describe('CrossRepoGraph Collision-Free Geometry Across All 28 Lessons', () => {
-  it('guarantees zero node/pill overlaps, zero canvas clipping, and node text fit for every lesson', () => {
-    for (const lesson of LESSONS) {
-      const layout = computeCrossRepoLayout(
-        lesson.crossRepoGraph.involvedRepoIds,
-        lesson.crossRepoGraph.edges,
-      );
-
-      // 1. Zero node-to-node overlaps and text fits inside node width
-      for (let i = 0; i < layout.nodes.length; i++) {
-        const a = layout.nodes[i];
-        expect(a.x, `${lesson.id} node ${a.id} left`).toBeGreaterThanOrEqual(0);
-        expect(a.y, `${lesson.id} node ${a.id} top`).toBeGreaterThanOrEqual(0);
-        expect(a.x + a.w, `${lesson.id} node ${a.id} right`).toBeLessThanOrEqual(layout.width);
-        expect(a.y + a.h, `${lesson.id} node ${a.id} bottom`).toBeLessThanOrEqual(layout.height);
-        expect(
-          estimateTextWidth(a.basename, 11.5),
-          `${lesson.id} node ${a.id} basename fits`,
-        ).toBeLessThanOrEqual(a.w - 16);
-
-        for (let j = i + 1; j < layout.nodes.length; j++) {
-          const b = layout.nodes[j];
-          expect(rectsOverlap(a, b), `${lesson.id} nodes ${a.id} & ${b.id} overlap`).toBe(false);
-        }
-      }
-
-      // 2. Zero pill-to-node and pill-to-pill overlaps, all pills inside canvas
-      for (let i = 0; i < layout.edges.length; i++) {
-        const ea = layout.edges[i];
-        const pa = { x: ea.pillX, y: ea.pillY, w: ea.pillW, h: ea.pillH };
-        expect(pa.x, `${lesson.id} pill ${i} left`).toBeGreaterThanOrEqual(0);
-        expect(pa.y, `${lesson.id} pill ${i} top`).toBeGreaterThanOrEqual(0);
-        expect(pa.x + pa.w, `${lesson.id} pill ${i} right`).toBeLessThanOrEqual(layout.width);
-        expect(pa.y + pa.h, `${lesson.id} pill ${i} bottom`).toBeLessThanOrEqual(layout.height);
-
-        for (const node of layout.nodes) {
-          expect(
-            rectsOverlap(pa, node),
-            `${lesson.id} pill ${ea.edge.protocol} overlaps node ${node.id}`,
-          ).toBe(false);
-        }
-
-        for (let j = i + 1; j < layout.edges.length; j++) {
-          const eb = layout.edges[j];
-          const pb = { x: eb.pillX, y: eb.pillY, w: eb.pillW, h: eb.pillH };
-          expect(
-            rectsOverlap(pa, pb),
-            `${lesson.id} pill ${ea.edge.protocol} overlaps ${eb.edge.protocol}`,
-          ).toBe(false);
-        }
-      }
-    }
-  });
-
-  it('guarantees zero overlaps and zero edge-over-block crossings for the Global 15-Repo Overview Map', async () => {
-    const layout = await computeElkCrossRepoLayout(ALL_CORE_REPO_IDS, SYSTEM_OVERVIEW_EDGES);
-    expect(layout.nodes).toHaveLength(15);
-    expect(layout.layerGroups).toHaveLength(4);
-
-    const headerBadgeRects = layout.layerGroups.map((g) => ({
-      x: g.x + 10,
-      y: g.y + 6,
-      w: g.headerBadgeW + 12,
-      h: 30,
-    }));
-
-    for (let i = 0; i < layout.nodes.length; i++) {
-      for (let j = i + 1; j < layout.nodes.length; j++) {
-        expect(rectsOverlap(layout.nodes[i], layout.nodes[j])).toBe(false);
-      }
-    }
-
-    for (let i = 0; i < layout.edges.length; i++) {
-      const ea = layout.edges[i];
-      const pa = { x: ea.pillX, y: ea.pillY, w: ea.pillW, h: ea.pillH };
-      for (const node of layout.nodes) {
-        expect(rectsOverlap(pa, node), `15-repo pill ${ea.edge.protocol} vs ${node.id}`).toBe(false);
-      }
-      for (let j = i + 1; j < layout.edges.length; j++) {
-        const eb = layout.edges[j];
-        const pb = { x: eb.pillX, y: eb.pillY, w: eb.pillW, h: eb.pillH };
-        expect(rectsOverlap(pa, pb), `15-repo pills ${ea.edge.protocol} & ${eb.edge.protocol}`).toBe(
-          false,
-        );
-      }
-      for (let s = 0; s < ea.waypoints.length - 1; s++) {
-        const p0 = ea.waypoints[s];
-        const p1 = ea.waypoints[s + 1];
-        for (const node of layout.nodes) {
-          const isStartAttachment = s === 0 && node.id === ea.edge.from;
-          const isEndAttachment = s === ea.waypoints.length - 2 && node.id === ea.edge.to;
-          if (isStartAttachment || isEndAttachment) continue;
-          expect(
-            segmentIntersectsRect(p0.x, p0.y, p1.x, p1.y, node),
-            `15-repo edge ${ea.edge.from}->${ea.edge.to} seg ${s} crosses ${node.id}`,
-          ).toBe(false);
-        }
-        for (const badge of headerBadgeRects) {
-          expect(
-            segmentIntersectsRect(p0.x, p0.y, p1.x, p1.y, badge),
-            `15-repo edge ${ea.edge.from}->${ea.edge.to} seg ${s} crosses badge`,
-          ).toBe(false);
-        }
-      }
-    }
-  });
-});
-
-describe('v1.1.0 Firmware Signature Failure, Logging Reducer, and URL Hash Whitelist', () => {
-  it('blocks firmware flash on invalid RSA signature verification', () => {
-    const uploaded = advanceFirmwareUpdate(
-      {
-        stage: 'Idle',
-        activeSide: 'a',
-        standbySide: 'b',
-        activation: 'NotReady',
-        progress: 0,
-        logLine: '',
-      },
-      'Immediate',
-      false,
-    );
-    expect(uploaded.stage).toBe('Uploaded');
-
-    const failed = advanceFirmwareUpdate(uploaded, 'Immediate', false);
-    expect(failed.stage).toBe('VerifyFailed');
-    expect(failed.activation).toBe('Failed');
-    expect(failed.activeSide).toBe('a');
-  });
-
-  it('creates, resolves, and deletes structured logging entries in virtualBmcReducer', () => {
-    let st = createInitialVirtualBmcState(LESSONS[0]);
-    const initialCount = st.loggingEntries.length;
-    st = virtualBmcReducer(st, {
-      type: 'CREATE_LOGGING_ENTRY',
-      message: 'xyz.openbmc_project.State.Host.Error.Timeout',
-      severity: 'Error',
-      source: 'xyz.openbmc_project.State.Host',
-      additionalData: 'TIMEOUT=120',
-    });
-    expect(st.loggingEntries).toHaveLength(initialCount + 1);
-    const createdId = st.loggingEntries[st.loggingEntries.length - 1].id;
-    st = virtualBmcReducer(st, { type: 'TOGGLE_LOGGING_RESOLVED', id: createdId });
-    expect(st.loggingEntries.find((e) => e.id === createdId)?.resolved).toBe(true);
-    st = virtualBmcReducer(st, { type: 'DELETE_LOGGING_ENTRY', id: createdId });
-    expect(st.loggingEntries).toHaveLength(initialCount);
-  });
-
-  it('validates and formats URL hashes safely using whitelists', () => {
-    const validIds = new Set(LESSONS.map((l) => l.id));
-    expect(parseAppHash('#view=map', validIds)).toEqual({ view: 'map', tab: 'workbench' });
-    expect(parseAppHash('#lesson=pid-control-loop&tab=mission', validIds)).toEqual({
-      view: 'lesson',
-      lessonId: 'pid-control-loop',
-      tab: 'mission',
-    });
-    expect(parseAppHash('#lesson=<script>bad&tab=unknown', validIds)).toEqual({
-      view: 'lesson',
-      lessonId: undefined,
-      tab: 'workbench',
-    });
-    expect(formatAppHash({ showOverviewMap: true, lessonId: 'a', tab: 'workbench' })).toBe('#view=map');
-  });
-});
 
 function wrapProtocolHopLabelForTest(text: string, fontSize: number, maxWidth: number): string[] {
   if (estimateTextWidth(text, fontSize) <= maxWidth) {
@@ -541,7 +378,40 @@ describe('ELK CrossRepoGraph Collision-Free Geometry Across All 28 Lessons', () 
           }
         }
       }
+      // 5. Tight bounding box normalization & adjacent same-layer horizontal routing
+      let minUsedX = Infinity;
+      let minUsedY = Infinity;
+      for (const g of layout.layerGroups) {
+        minUsedX = Math.min(minUsedX, g.x);
+        minUsedY = Math.min(minUsedY, g.y);
+      }
+      for (const e of layout.edges) {
+        minUsedX = Math.min(minUsedX, e.pillX);
+        minUsedY = Math.min(minUsedY, e.pillY);
+        for (const pt of e.waypoints) {
+          minUsedX = Math.min(minUsedX, pt.x);
+          minUsedY = Math.min(minUsedY, pt.y);
+          expect(pt.x, `${lesson.id} wp x in bounds`).toBeGreaterThanOrEqual(0);
+          expect(pt.x, `${lesson.id} wp x <= width`).toBeLessThanOrEqual(layout.width);
+          expect(pt.y, `${lesson.id} wp y in bounds`).toBeGreaterThanOrEqual(0);
+          expect(pt.y, `${lesson.id} wp y <= height`).toBeLessThanOrEqual(layout.height);
+        }
+      }
+      expect(minUsedX, `${lesson.id} normalized minUsedX`).toBeGreaterThanOrEqual(20);
+      expect(minUsedY, `${lesson.id} normalized minUsedY`).toBeGreaterThanOrEqual(20);
     }
+  });
+
+  it('uses direct horizontal routing for adjacent same-layer nodes instead of overhead U-loops', async () => {
+    const ch1First = LESSONS[0];
+    const ch1Layout = await computeElkCrossRepoLayout(
+      ch1First.crossRepoGraph.involvedRepoIds,
+      ch1First.crossRepoGraph.edges,
+    );
+    expect(ch1Layout.edges.some((e) => e.routeKind === 'same-layer-adjacent')).toBe(true);
+
+    const overviewLayout = await computeElkCrossRepoLayout(ALL_CORE_REPO_IDS, SYSTEM_OVERVIEW_EDGES);
+    expect(overviewLayout.edges.some((e) => e.routeKind === 'same-layer-adjacent')).toBe(true);
   });
 
   it('guarantees zero overlaps and zero edge-over-block crossings for the Global 15-Repo Overview Map', async () => {
@@ -652,5 +522,36 @@ describe('v1.1.0 Firmware Signature Failure, Logging Reducer, and URL Hash White
       tab: 'workbench',
     });
     expect(formatAppHash({ showOverviewMap: true, lessonId: 'a', tab: 'workbench' })).toBe('#view=map');
+  });
+});
+
+describe('v1.2.0 Full-Text Lesson Search & Virtual Shell Pre-Flight Gate', () => {
+  it('finds lessons across D-Bus interfaces, CLI commands, and recipe artifacts', () => {
+    const emMatches = LESSONS.filter((l) => matchesLessonSearch(l, 'blacklist.json').matched);
+    expect(emMatches.length).toBeGreaterThan(0);
+
+    const pidMatches = LESSONS.filter((l) => matchesLessonSearch(l, 'swampd').matched);
+    expect(pidMatches.length).toBeGreaterThan(0);
+
+    const pldmMatches = LESSONS.filter((l) => matchesLessonSearch(l, 'pldmSoftPowerOff').matched);
+    expect(pldmMatches.length).toBeGreaterThan(0);
+
+    const mctpMatches = LESSONS.filter((l) => matchesLessonSearch(l, 'AF_MCTP').matched);
+    expect(mctpMatches.length).toBeGreaterThan(0);
+  });
+
+  it('allows runnable safe OpenBMC commands and rejects placeholders or unsafe shell chaining', () => {
+    const state = createInitialVirtualBmcState(LESSONS[0]);
+    expect(canRunInVirtualShell('fw_printenv bootside', state)).toBe(true);
+    expect(
+      canRunInVirtualShell(
+        'busctl introspect xyz.openbmc_project.State.Host0 /xyz/openbmc_project/state/host0',
+        state,
+      ),
+    ).toBe(true);
+    expect(canRunInVirtualShell('busctl tree xyz.openbmc_project.FruDevice', state)).toBe(true);
+    expect(canRunInVirtualShell('pldmtool base GetTID -m <EID>', state)).toBe(false);
+    expect(canRunInVirtualShell('obmcutil state; rm -rf /', state)).toBe(false);
+    expect(canRunInVirtualShell('', state)).toBe(false);
   });
 });

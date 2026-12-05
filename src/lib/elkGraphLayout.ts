@@ -1,7 +1,7 @@
 import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
 import { CORE_REPOS } from '../data/repos';
 import type { CoreRepoId, CoreRepoMeta, CrossRepoEdge, LayerId } from '../types/curriculum';
-import { estimateTextWidth } from './graphLayout';
+import { estimateTextWidth } from './textMetrics';
 
 export interface Point2D {
   x: number;
@@ -35,10 +35,13 @@ export interface ElkRepoNodeBox {
   h: number;
 }
 
+export type EdgeRouteKind = 'same-layer-adjacent' | 'same-layer' | 'adjacent-layer' | 'skip-layer';
+
 export interface ElkEdgeLayout {
   index: number;
   id: string;
   edge: CrossRepoEdge;
+  routeKind: EdgeRouteKind;
   pairKey: string;
   offsetSign: number;
   offsetMagnitude: number;
@@ -88,13 +91,13 @@ const LAYER_LABELS: Record<LayerId, string> = {
   bsp: '建置與底層 BSP',
 };
 
-const NODE_HEIGHT = 88;
-const LAYER_HEADER_H = 48;
-const LAYER_SIDE_PAD = 36;
-const LAYER_BOTTOM_PAD = 26;
-const NODE_GAP_X = 72;
-const LAYER_GAP_Y = 128;
-const OUTER_CORRIDOR_MARGIN = 190;
+const NODE_HEIGHT = 72;
+const LAYER_HEADER_H = 38;
+const LAYER_SIDE_PAD = 26;
+const LAYER_BOTTOM_PAD = 20;
+const NODE_GAP_X = 64;
+const LAYER_GAP_Y = 82;
+const OUTER_CORRIDOR_MARGIN = 110;
 
 const elk = new ELK();
 
@@ -216,7 +219,7 @@ interface PendingEdgeRoute {
   offsetMagnitude: number;
   sourceSide: Side;
   targetSide: Side;
-  routeKind: 'same-layer' | 'adjacent-layer' | 'skip-layer';
+  routeKind: 'same-layer-adjacent' | 'same-layer' | 'adjacent-layer' | 'skip-layer';
   sameLayerDir: -1 | 1;
   bypassSide: 'left' | 'right';
 }
@@ -248,12 +251,21 @@ export async function computeElkCrossRepoLayout(
     const subLabel = formatRepoSubLabel(meta);
     nodeSubLabels.set(id, subLabel);
     const w = Math.max(
-      248,
-      Math.ceil(estimateTextWidth(basename, 13.5) * 1.12) + 48,
-      Math.ceil(estimateTextWidth(subLabel, 11) * 1.08) + 36,
+      196,
+      Math.ceil(estimateTextWidth(basename, 13.5) * 1.12) + 40,
+      Math.ceil(estimateTextWidth(subLabel, 11) * 1.08) + 32,
     );
     nodeWidths.set(id, w);
   }
+
+  // Group edges by unordered pair up front so adjacent horizontal spacing knows single vs multi-pair edges
+  const pairGroups = new Map<string, number[]>();
+  edges.forEach((edge, idx) => {
+    const key = [edge.from, edge.to].sort().join('::');
+    const list = pairGroups.get(key) ?? [];
+    list.push(idx);
+    pairGroups.set(key, list);
+  });
 
   // Order nodes cleanly within each layer using ELK
   const orderedByLayer = new Map<LayerId, CoreRepoId[]>();
@@ -298,24 +310,46 @@ export async function computeElkCrossRepoLayout(
 
   const groupDimensions = presentLayers.map((layer) => {
     const ids = orderedByLayer.get(layer) ?? [];
-    const nodesRowW =
-      ids.reduce((acc, id) => acc + (nodeWidths.get(id) ?? 248), 0) +
-      Math.max(0, ids.length - 1) * NODE_GAP_X;
     const label = LAYER_LABELS[layer];
-    const headerBadgeW = Math.max(168, Math.ceil(estimateTextWidth(label, 11.5) * 1.08) + 30);
+    const headerBadgeW = Math.max(132, Math.ceil(estimateTextWidth(label, 11) * 1.04) + 22);
+    if (ids.length > 0) {
+      const firstId = ids[0];
+      nodeWidths.set(firstId, Math.max(nodeWidths.get(firstId) ?? 196, headerBadgeW + 40));
+    }
+
+    const colGaps: number[] = [];
+    for (let col = 0; col < ids.length - 1; col++) {
+      const aId = ids[col];
+      const bId = ids[col + 1];
+      const pairKey = [aId, bId].sort().join('::');
+      const members = pairGroups.get(pairKey) ?? [];
+      let gap = NODE_GAP_X;
+      if (members.length === 1) {
+        const adjEdge = edges[members[0]];
+        const lines = wrapProtocolLabel(adjEdge.protocol, 168);
+        const maxLineW = Math.max(...lines.map((ln) => estimateTextWidth(ln, 11)));
+        const pillW = Math.max(96, Math.ceil(maxLineW * 1.1) + 32);
+        gap = Math.max(NODE_GAP_X, pillW + 44);
+      }
+      colGaps.push(gap);
+    }
+
+    const nodesRowW =
+      ids.reduce((acc, id) => acc + (nodeWidths.get(id) ?? 196), 0) +
+      colGaps.reduce((acc, g) => acc + g, 0);
     const w = Math.max(nodesRowW + LAYER_SIDE_PAD * 2, headerBadgeW + LAYER_SIDE_PAD * 2);
     const h = LAYER_HEADER_H + NODE_HEIGHT + LAYER_BOTTOM_PAD;
-    return { layer, ids, label, headerBadgeW, w, h, nodesRowW };
+    return { layer, ids, colGaps, label, headerBadgeW, w, h, nodesRowW };
   });
 
   const maxGroupW = groupDimensions.reduce((m, g) => Math.max(m, g.w), 0);
-  const canvasWidth = Math.max(960, maxGroupW + OUTER_CORRIDOR_MARGIN * 2);
+  const canvasWidth = Math.max(780, maxGroupW + OUTER_CORRIDOR_MARGIN * 2);
 
   const layerGroups: ElkLayerGroupRect[] = [];
   const nodes: ElkRepoNodeBox[] = [];
   const nodeMap = new Map<CoreRepoId, ElkRepoNodeBox>();
 
-  let curY = 48;
+  let curY = 36;
   for (const gd of groupDimensions) {
     const groupX = Math.round((canvasWidth - gd.w) / 2);
     const groupRect: ElkLayerGroupRect = {
@@ -336,7 +370,7 @@ export async function computeElkCrossRepoLayout(
 
     gd.ids.forEach((id, colIdx) => {
       const meta = CORE_REPOS[id];
-      const w = nodeWidths.get(id) ?? 248;
+      const w = nodeWidths.get(id) ?? 196;
       const box: ElkRepoNodeBox = {
         id,
         meta,
@@ -353,7 +387,7 @@ export async function computeElkCrossRepoLayout(
       };
       nodes.push(box);
       nodeMap.set(id, box);
-      curX += w + NODE_GAP_X;
+      curX += w + (gd.colGaps[colIdx] ?? NODE_GAP_X);
     });
 
     curY += gd.h + LAYER_GAP_Y;
@@ -370,15 +404,6 @@ export async function computeElkCrossRepoLayout(
 
   const minGroupX = Math.min(...layerGroups.map((g) => g.x));
   const maxGroupRight = Math.max(...layerGroups.map((g) => g.x + g.w));
-
-  // Group edges by unordered pair to separate bidirectional / parallel edges
-  const pairGroups = new Map<string, number[]>();
-  edges.forEach((edge, idx) => {
-    const key = [edge.from, edge.to].sort().join('::');
-    const list = pairGroups.get(key) ?? [];
-    list.push(idx);
-    pairGroups.set(key, list);
-  });
 
   // Pass 1: Classify every edge's route geometry and handles
   const pendingEdges: PendingEdgeRoute[] = [];
@@ -406,18 +431,29 @@ export async function computeElkCrossRepoLayout(
     let targetSide: Side = 'top';
 
     if (srcLayerIdx === dstLayerIdx) {
-      routeKind = 'same-layer';
-      if (isMultiPair) {
-        sameLayerDir = pairPos % 2 === 0 ? -1 : 1;
-      } else if (srcLayerIdx === 0) {
-        sameLayerDir = -1;
-      } else if (srcLayerIdx === presentLayers.length - 1) {
-        sameLayerDir = 1;
+      if (Math.abs(src.col - dst.col) === 1 && !isMultiPair) {
+        routeKind = 'same-layer-adjacent';
+        if (src.col < dst.col) {
+          sourceSide = 'right';
+          targetSide = 'left';
+        } else {
+          sourceSide = 'left';
+          targetSide = 'right';
+        }
       } else {
-        sameLayerDir = sameLayerMidCounter++ % 2 === 0 ? -1 : 1;
+        routeKind = 'same-layer';
+        if (isMultiPair) {
+          sameLayerDir = pairPos % 2 === 0 ? -1 : 1;
+        } else if (srcLayerIdx === 0) {
+          sameLayerDir = -1;
+        } else if (srcLayerIdx === presentLayers.length - 1) {
+          sameLayerDir = 1;
+        } else {
+          sameLayerDir = sameLayerMidCounter++ % 2 === 0 ? -1 : 1;
+        }
+        sourceSide = sameLayerDir < 0 ? 'top' : 'bottom';
+        targetSide = sameLayerDir < 0 ? 'top' : 'bottom';
       }
-      sourceSide = sameLayerDir < 0 ? 'top' : 'bottom';
-      targetSide = sameLayerDir < 0 ? 'top' : 'bottom';
     } else if (Math.abs(srcLayerIdx - dstLayerIdx) === 1) {
       routeKind = 'adjacent-layer';
       const goingDown = srcLayerIdx < dstLayerIdx;
@@ -502,14 +538,14 @@ export async function computeElkCrossRepoLayout(
     slots.sort((a, b) => a.sortKey - b.sortKey);
 
     if (side === 'top' || side === 'bottom') {
-      let minPortX = node.x + 30;
-      const maxPortX = node.x + node.w - 28;
+      let minPortX = node.x + 24;
+      const maxPortX = node.x + node.w - 18;
 
       if (side === 'top') {
         // Avoid intersecting layer header badge above leftmost node
         const badge = headerBadgeByLayer.get(node.layer);
         if (badge) {
-          const safeAfterBadge = badge.x + badge.w + 14;
+          const safeAfterBadge = badge.x + badge.w + 12;
           if (node.x - 4 < safeAfterBadge && safeAfterBadge < maxPortX) {
             minPortX = Math.max(minPortX, safeAfterBadge);
           }
@@ -547,6 +583,9 @@ export async function computeElkCrossRepoLayout(
   const rightCorridorList: PendingEdgeRoute[] = [];
 
   for (const pe of pendingEdges) {
+    if (pe.routeKind === 'same-layer-adjacent') {
+      continue;
+    }
     if (pe.routeKind === 'same-layer') {
       const key = `${pe.srcLayerIdx}:${pe.sameLayerDir}`;
       const list = sameLayerBuckets.get(key) ?? [];
@@ -584,30 +623,10 @@ export async function computeElkCrossRepoLayout(
     }
   }
 
-  // Assign staggered Y lanes in every inter-layer gap
-  const edgeGapLaneY = new Map<string, number>();
-  for (const [gapKey, list] of adjGapBuckets.entries()) {
-    const [topIdxStr] = gapKey.split('-');
-    const topIdx = Number(topIdxStr);
-    const topGroup = layerGroups[topIdx];
-    const botGroup = layerGroups[topIdx + 1];
-    if (!topGroup || !botGroup) continue;
-
-    const gapTop = topGroup.y + topGroup.h + 20;
-    const gapBot = botGroup.y - 20;
-    const midY = (gapTop + gapBot) / 2;
-
-    list.forEach((pe, idx) => {
-      const y =
-        list.length === 1
-          ? midY
-          : gapTop + (idx / Math.max(1, list.length - 1)) * Math.max(10, gapBot - gapTop);
-      edgeGapLaneY.set(`${pe.index}:${gapKey}`, y);
-    });
-  }
-
   // Assign staggered same-layer U-channels strictly outside layer group bounds
   const sameLayerChannelY = new Map<number, number>();
+  const gapReservedTop = new Map<number, number>();
+  const gapReservedBot = new Map<number, number>();
   for (const [key, list] of sameLayerBuckets.entries()) {
     const [layerIdxStr, dirStr] = key.split(':');
     const layerIdx = Number(layerIdxStr);
@@ -616,20 +635,109 @@ export async function computeElkCrossRepoLayout(
     if (!group) continue;
 
     list.forEach((pe, idx) => {
-      const offset = 28 + idx * 34;
+      const offset = 24 + idx * 30;
       const y = dir < 0 ? group.y - offset : group.y + group.h + offset;
       sameLayerChannelY.set(pe.index, y);
+      if (dir > 0 && layerIdx < layerGroups.length - 1) {
+        gapReservedTop.set(layerIdx, Math.max(gapReservedTop.get(layerIdx) ?? 0, y + 18));
+      } else if (dir < 0 && layerIdx > 0) {
+        const gapTopIdx = layerIdx - 1;
+        const prevBot = gapReservedBot.get(gapTopIdx);
+        gapReservedBot.set(gapTopIdx, prevBot === undefined ? y - 18 : Math.min(prevBot, y - 18));
+      }
     });
   }
 
-  // Assign staggered outer X lanes
+  // Assign staggered Y lanes in every inter-layer gap (respecting any U-channel inside that gap)
+  const edgeGapLaneY = new Map<string, number>();
+  for (const [gapKey, list] of adjGapBuckets.entries()) {
+    const [topIdxStr] = gapKey.split('-');
+    const topIdx = Number(topIdxStr);
+    const topGroup = layerGroups[topIdx];
+    const botGroup = layerGroups[topIdx + 1];
+    if (!topGroup || !botGroup) continue;
+
+    const gapTop = Math.max(topGroup.y + topGroup.h + 14, gapReservedTop.get(topIdx) ?? -Infinity);
+    const gapBot = Math.min(botGroup.y - 14, gapReservedBot.get(topIdx) ?? Infinity);
+    const midY = (gapTop + gapBot) / 2;
+
+    list.forEach((pe, idx) => {
+      const y =
+        list.length === 1
+          ? midY
+          : gapTop + (idx / Math.max(1, list.length - 1)) * Math.max(8, gapBot - gapTop);
+      edgeGapLaneY.set(`${pe.index}:${gapKey}`, y);
+    });
+  }
+
+  // Assign tight local skip-layer outer X lanes around actual intermediate obstacles
   const bypassCorridorX = new Map<number, number>();
-  leftCorridorList.forEach((pe, idx) => {
-    bypassCorridorX.set(pe.index, minGroupX - 48 - idx * 42);
-  });
-  rightCorridorList.forEach((pe, idx) => {
-    bypassCorridorX.set(pe.index, maxGroupRight + 48 + idx * 42);
-  });
+  const placedLeftLanes: { x: number; minL: number; maxL: number }[] = [];
+  const placedRightLanes: { x: number; minL: number; maxL: number }[] = [];
+
+  const sortedLeft = [...leftCorridorList].sort(
+    (a, b) =>
+      Math.abs(a.srcLayerIdx - a.dstLayerIdx) - Math.abs(b.srcLayerIdx - b.dstLayerIdx) ||
+      a.index - b.index,
+  );
+  for (const pe of sortedLeft) {
+    const minL = Math.min(pe.srcLayerIdx, pe.dstLayerIdx);
+    const maxL = Math.max(pe.srcLayerIdx, pe.dstLayerIdx);
+    let localMinX = Infinity;
+    for (let k = minL + 1; k < maxL; k++) {
+      localMinX = Math.min(localMinX, layerGroups[k].x);
+    }
+    if (pe.sourceSide === 'left') localMinX = Math.min(localMinX, pe.src.x);
+    if (pe.targetSide === 'left') localMinX = Math.min(localMinX, pe.dst.x);
+    if (!Number.isFinite(localMinX)) localMinX = minGroupX;
+
+    let candX = localMinX - 38;
+    let adjusted = true;
+    while (adjusted) {
+      adjusted = false;
+      for (const lane of placedLeftLanes) {
+        const spansTouch = Math.min(maxL, lane.maxL) >= Math.max(minL, lane.minL);
+        if (spansTouch && Math.abs(candX - lane.x) < 38) {
+          candX = Math.min(candX, lane.x - 40);
+          adjusted = true;
+        }
+      }
+    }
+    placedLeftLanes.push({ x: candX, minL, maxL });
+    bypassCorridorX.set(pe.index, candX);
+  }
+
+  const sortedRight = [...rightCorridorList].sort(
+    (a, b) =>
+      Math.abs(a.srcLayerIdx - a.dstLayerIdx) - Math.abs(b.srcLayerIdx - b.dstLayerIdx) ||
+      a.index - b.index,
+  );
+  for (const pe of sortedRight) {
+    const minL = Math.min(pe.srcLayerIdx, pe.dstLayerIdx);
+    const maxL = Math.max(pe.srcLayerIdx, pe.dstLayerIdx);
+    let localMaxRight = -Infinity;
+    for (let k = minL + 1; k < maxL; k++) {
+      localMaxRight = Math.max(localMaxRight, layerGroups[k].x + layerGroups[k].w);
+    }
+    if (pe.sourceSide === 'right') localMaxRight = Math.max(localMaxRight, pe.src.x + pe.src.w);
+    if (pe.targetSide === 'right') localMaxRight = Math.max(localMaxRight, pe.dst.x + pe.dst.w);
+    if (!Number.isFinite(localMaxRight)) localMaxRight = maxGroupRight;
+
+    let candX = localMaxRight + 38;
+    let adjusted = true;
+    while (adjusted) {
+      adjusted = false;
+      for (const lane of placedRightLanes) {
+        const spansTouch = Math.min(maxL, lane.maxL) >= Math.max(minL, lane.minL);
+        if (spansTouch && Math.abs(candX - lane.x) < 38) {
+          candX = Math.max(candX, lane.x + 40);
+          adjusted = true;
+        }
+      }
+    }
+    placedRightLanes.push({ x: candX, minL, maxL });
+    bypassCorridorX.set(pe.index, candX);
+  }
 
   // Pass 4: Build orthogonal waypoints & anchor candidate on longest clear segment
   const edgeLayouts: ElkEdgeLayout[] = [];
@@ -653,7 +761,27 @@ export async function computeElkCrossRepoLayout(
     let anchorX = (sx + ex) / 2;
     let anchorY = (sy + ey) / 2;
 
-    if (pe.routeKind === 'same-layer') {
+    if (pe.routeKind === 'same-layer-adjacent') {
+      if (Math.abs(sy - ey) <= 0.5) {
+        const y = (sy + ey) / 2;
+        waypoints = [
+          { x: sx, y },
+          { x: ex, y },
+        ];
+        anchorX = (sx + ex) / 2;
+        anchorY = y;
+      } else {
+        const midX = (sx + ex) / 2;
+        waypoints = [
+          { x: sx, y: sy },
+          { x: midX, y: sy },
+          { x: midX, y: ey },
+          { x: ex, y: ey },
+        ];
+        anchorX = midX;
+        anchorY = (sy + ey) / 2;
+      }
+    } else if (pe.routeKind === 'same-layer') {
       const channelY = sameLayerChannelY.get(pe.index) ?? (pe.sameLayerDir < 0 ? sy - 42 : sy + 42);
       waypoints = [
         { x: sx, y: sy },
@@ -733,6 +861,7 @@ export async function computeElkCrossRepoLayout(
       index: pe.index,
       id: `edge-${pe.index}-${pe.edge.from}-${pe.edge.to}`,
       edge: pe.edge,
+      routeKind: pe.routeKind,
       pairKey: pe.pairKey,
       offsetSign: pe.offsetSign,
       offsetMagnitude: pe.offsetMagnitude,
@@ -758,6 +887,17 @@ export async function computeElkCrossRepoLayout(
   }
 
   // Pass 5: Deterministic spiral displacement for edge label pills
+  let routeMinX = Math.min(...layerGroups.map((g) => g.x));
+  let routeMaxX = Math.max(...layerGroups.map((g) => g.x + g.w));
+  for (const el of edgeLayouts) {
+    for (const pt of el.waypoints) {
+      routeMinX = Math.min(routeMinX, pt.x);
+      routeMaxX = Math.max(routeMaxX, pt.x);
+    }
+  }
+  const pillMinBoundX = routeMinX - 180;
+  const pillMaxBoundX = routeMaxX + 180;
+
   const placedPills: { rect: Rect; pairKey: string }[] = [];
 
   for (const el of edgeLayouts) {
@@ -765,7 +905,7 @@ export async function computeElkCrossRepoLayout(
     const startY = el.anchorY - el.pillH / 2;
 
     const isValidPosition = (candX: number, candY: number): boolean => {
-      if (candX < 10 || candX + el.pillW > canvasWidth - 10) {
+      if (candX < pillMinBoundX || candX + el.pillW > pillMaxBoundX) {
         return false;
       }
       const cand: Rect = { x: candX, y: candY, w: el.pillW, h: el.pillH };
@@ -789,7 +929,7 @@ export async function computeElkCrossRepoLayout(
       return true;
     };
 
-    let chosenX = Math.max(10, Math.min(canvasWidth - 10 - el.pillW, startX));
+    let chosenX = Math.max(pillMinBoundX, Math.min(pillMaxBoundX - el.pillW, startX));
     let chosenY = startY;
 
     if (!isValidPosition(chosenX, chosenY)) {
@@ -811,7 +951,7 @@ export async function computeElkCrossRepoLayout(
           ...layerGroups.map((g) => g.y + g.h),
           ...placedPills.map((p) => p.rect.y + p.rect.h),
         );
-        chosenX = Math.max(10, Math.min(canvasWidth - 10 - el.pillW, startX));
+        chosenX = Math.max(pillMinBoundX, Math.min(pillMaxBoundX - el.pillW, startX));
         chosenY = maxBottom + 18;
       }
     }
@@ -824,7 +964,7 @@ export async function computeElkCrossRepoLayout(
     });
   }
 
-  // Pass 6: Normalize horizontal & vertical bounds so nothing clips
+  // Pass 6: Normalize horizontal & vertical bounds tightly around actual content
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -849,8 +989,8 @@ export async function computeElkCrossRepoLayout(
     }
   }
 
-  const shiftX = minX < 28 ? Math.ceil(28 - minX) : 0;
-  const shiftY = minY < 28 ? Math.ceil(28 - minY) : 0;
+  const shiftX = Math.round(24 - minX);
+  const shiftY = Math.round(24 - minY);
 
   if (shiftX !== 0 || shiftY !== 0) {
     for (const g of layerGroups) {
@@ -883,8 +1023,8 @@ export async function computeElkCrossRepoLayout(
     el.displaced = Math.hypot(pillCx - el.anchorX, pillCy - el.anchorY) > 24;
   }
 
-  const finalWidth = Math.max(canvasWidth, Math.ceil(maxX + shiftX + 28));
-  const finalHeight = Math.max(320, Math.ceil(maxY + shiftY + 28));
+  const finalWidth = Math.max(360, Math.ceil(maxX + shiftX + 24));
+  const finalHeight = Math.max(220, Math.ceil(maxY + shiftY + 24));
 
   return {
     width: finalWidth,

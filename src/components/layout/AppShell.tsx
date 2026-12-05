@@ -12,6 +12,8 @@ import {
   Link2,
   Check,
   X,
+  PanelRightClose,
+  PanelRightOpen,
 } from 'lucide-react';
 import { CHAPTERS, LESSONS } from '../../data/curriculum';
 import { DEBUG_MISSIONS, getMissionByChapterId } from '../../data/missions';
@@ -50,7 +52,9 @@ export function AppShell() {
   const [solvedMissionIds, setSolvedMissionIds] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [focusSearchNonce, setFocusSearchNonce] = useState(0);
   const [shellExpanded, setShellExpanded] = useState(true);
+  const [wideStage, setWideStage] = useState(false);
 
   // Sync URL hash for deep-link sharing and refresh persistence (zero localStorage)
   useEffect(() => {
@@ -73,6 +77,18 @@ export function AppShell() {
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setDrawerOpen(true);
+        setFocusSearchNonce((n) => n + 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -150,6 +166,7 @@ export function AppShell() {
           >
             <ListTree size={15} />
             <span>章節目錄</span>
+            <kbd className="nav-kbd">Ctrl+K</kbd>
             <span className="progress-pill">
               {completedIds.size}/{LESSONS.length}
             </span>
@@ -222,6 +239,7 @@ export function AppShell() {
               completedIds={completedIds}
               solvedMissionIds={solvedMissionIds}
               searchQuery={searchQuery}
+              focusSearchNonce={focusSearchNonce}
               onSearchChange={setSearchQuery}
               onSelectLesson={selectLesson}
             />
@@ -251,7 +269,7 @@ export function AppShell() {
               lesson={lesson}
               commandExecutor={executeBmcShellCommand}
             >
-              <div className="lesson-workspace">
+              <div className={wideStage ? 'lesson-workspace is-wide-stage' : 'lesson-workspace'}>
                 <section className="stage-pane" aria-label="互動舞台">
                   <div className="stage-tabs" role="tablist">
                     <button
@@ -294,6 +312,15 @@ export function AppShell() {
                       <Bug size={15} />
                       <span>故障除錯關卡</span>
                     </button>
+                    <button
+                      type="button"
+                      className={`stage-tab stage-tab-wide ${wideStage ? 'is-active' : ''}`}
+                      onClick={() => setWideStage((v) => !v)}
+                      aria-pressed={wideStage}
+                    >
+                      {wideStage ? <PanelRightOpen size={15} /> : <PanelRightClose size={15} />}
+                      <span>{wideStage ? '顯示右側導讀' : '寬螢幕舞台'}</span>
+                    </button>
                   </div>
 
                   <div className="stage-body">
@@ -327,7 +354,16 @@ export function AppShell() {
                         />
                       </Suspense>
                     )}
-                    {activeTab === 'upstream' && <UpstreamRefPanel key={lesson.id} lesson={lesson} />}
+                    {activeTab === 'upstream' && (
+                      <UpstreamRefPanel
+                        key={lesson.id}
+                        lesson={lesson}
+                        onRunInShell={() => {
+                          setShellExpanded(true);
+                          setActiveTab('workbench');
+                        }}
+                      />
+                    )}
                     {activeTab === 'mission' && chapterMission && (
                       <DebugMissionPanel
                         key={chapterMission.id}
@@ -339,18 +375,20 @@ export function AppShell() {
                   </div>
                 </section>
 
-                <LessonGuide
-                  key={lesson.id}
-                  lesson={lesson}
-                  isCompleted={completedIds.has(lesson.id)}
-                  onToggleComplete={toggleComplete}
-                  hasPrev={activeIndex > 0}
-                  hasNext={activeIndex < LESSONS.length - 1}
-                  onPrev={() => activeIndex > 0 && selectLesson(LESSONS[activeIndex - 1].id)}
-                  onNext={() =>
-                    activeIndex < LESSONS.length - 1 && selectLesson(LESSONS[activeIndex + 1].id)
-                  }
-                />
+                {!wideStage && (
+                  <LessonGuide
+                    key={lesson.id}
+                    lesson={lesson}
+                    isCompleted={completedIds.has(lesson.id)}
+                    onToggleComplete={toggleComplete}
+                    hasPrev={activeIndex > 0}
+                    hasNext={activeIndex < LESSONS.length - 1}
+                    onPrev={() => activeIndex > 0 && selectLesson(LESSONS[activeIndex - 1].id)}
+                    onNext={() =>
+                      activeIndex < LESSONS.length - 1 && selectLesson(LESSONS[activeIndex + 1].id)
+                    }
+                  />
+                )}
               </div>
             </VirtualBmcProvider>
           </>

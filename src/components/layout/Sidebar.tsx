@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { CheckCircle2, Circle, Lock, Search, BookOpen, ShieldCheck } from 'lucide-react';
 import type { ChapterMeta, LessonSpec } from '../../types/curriculum';
 import { getMissionByChapterId } from '../../data/missions';
+import { matchesLessonSearch } from '../../lib/lessonSearch';
 
 interface SidebarProps {
   chapters: ChapterMeta[];
@@ -9,6 +11,7 @@ interface SidebarProps {
   completedIds: Set<string>;
   solvedMissionIds?: Set<string>;
   searchQuery: string;
+  focusSearchNonce?: number;
   onSearchChange: (value: string) => void;
   onSelectLesson: (lessonId: string) => void;
 }
@@ -20,12 +23,21 @@ export function Sidebar({
   completedIds,
   solvedMissionIds,
   searchQuery,
+  focusSearchNonce = 0,
   onSearchChange,
   onSelectLesson,
 }: SidebarProps) {
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const q = searchQuery.trim().toLowerCase();
   const totalCount = lessons.length;
   const doneCount = completedIds.size;
+
+  useEffect(() => {
+    if (focusSearchNonce > 0) {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    }
+  }, [focusSearchNonce]);
 
   return (
     <aside className="sidebar" aria-label="課程章節目錄">
@@ -51,28 +63,23 @@ export function Sidebar({
       <div className="sidebar-search">
         <Search size={14} />
         <input
+          ref={searchInputRef}
           type="search"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="搜尋課程、repo 或介面..."
+          placeholder="搜尋課程、repo、D-Bus 介面或指令..."
           aria-label="搜尋課程"
         />
       </div>
 
       <nav className="chapter-nav">
         {chapters.map((chapter) => {
-          const chLessons = lessons
+          const chMatches = lessons
             .filter((l) => l.chapterId === chapter.id)
-            .filter((l) => {
-              if (!q) return true;
-              return (
-                l.title.toLowerCase().includes(q) ||
-                l.subtitle.toLowerCase().includes(q) ||
-                l.crossRepoGraph.involvedRepoIds.some((r) => r.toLowerCase().includes(q))
-              );
-            });
+            .map((l) => ({ lesson: l, search: matchesLessonSearch(l, searchQuery) }))
+            .filter((item) => item.search.matched);
 
-          if (chapter.phase === 1 && chLessons.length === 0 && q) {
+          if (chapter.phase === 1 && chMatches.length === 0 && q) {
             return null;
           }
 
@@ -117,7 +124,7 @@ export function Sidebar({
               </div>
               <div className="chapter-sub">{chapter.subtitle}</div>
               <ul className="lesson-list">
-                {chLessons.map((lesson) => {
+                {chMatches.map(({ lesson, search }) => {
                   const isActive = lesson.id === activeLessonId;
                   const isDone = completedIds.has(lesson.id);
                   return (
@@ -132,7 +139,12 @@ export function Sidebar({
                         ) : (
                           <Circle size={15} className="icon-todo" />
                         )}
-                        <span>{lesson.title}</span>
+                        <span className="lesson-btn-content">
+                          <span>{lesson.title}</span>
+                          {search.matchHint && (
+                            <span className="lesson-match-hint">{search.matchHint}</span>
+                          )}
+                        </span>
                       </button>
                     </li>
                   );
