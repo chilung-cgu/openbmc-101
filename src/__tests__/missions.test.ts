@@ -5,7 +5,7 @@ import { executeBmcShellCommand } from '../lib/bmcShell';
 import { createInitialVirtualBmcState, virtualBmcReducer } from '../lib/virtualBmc';
 import type { VirtualBmcState } from '../types/virtualBmc';
 
-const LOCAL_PATH_PATTERN = //yocto/|/home//i;
+import { CORE_REPOS } from '../data/repos';
 
 function runCliSequence(initial: VirtualBmcState, cmds: string[]): VirtualBmcState {
   let state = initial;
@@ -34,9 +34,15 @@ describe('OpenBMC 101 Debug Missions', () => {
     }
   });
 
-  it('contains zero local filesystem or non-upstream reference strings', () => {
+  it('references only valid upstream OpenBMC services and paths', () => {
     const serialized = JSON.stringify(DEBUG_MISSIONS);
-    expect(LOCAL_PATH_PATTERN.test(serialized)).toBe(false);
+    expect(serialized).not.toMatch(/\/yocto\/|\/home\/[a-z0-9_-]+/i);
+    for (const mission of DEBUG_MISSIONS) {
+      const lesson = getLessonById(mission.workbenchLessonId)!;
+      for (const repoId of lesson.crossRepoGraph.involvedRepoIds) {
+        expect(CORE_REPOS[repoId].githubSlug.startsWith('openbmc/')).toBe(true);
+      }
+    }
   });
 
   it('solves all 8 missions end-to-end via executeBmcShellCommand', () => {

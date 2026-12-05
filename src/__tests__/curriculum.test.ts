@@ -67,10 +67,8 @@ describe('OpenBMC 101 Curriculum & Upstream Integrity', () => {
         ).toBe(true);
       }
     }
-    const serialized = JSON.stringify({ CHAPTERS, LESSONS, CORE_REPO_LIST }).toLowerCase();
-    for (const localPath of ['/yocto/', '/home/']) {
-      expect(serialized).not.toContain(localPath);
-    }
+    const serialized = JSON.stringify({ CHAPTERS, LESSONS, CORE_REPO_LIST });
+    expect(serialized).not.toMatch(/\/yocto\/|\/home\/[a-z0-9_-]+/i);
   });
 });
 
