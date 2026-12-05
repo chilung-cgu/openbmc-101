@@ -44,10 +44,32 @@ describe('OpenBMC 101 Curriculum & Upstream Integrity', () => {
     }
   });
 
-  it('strictly excludes any company-internal or proprietary platform names', () => {
+  it('strictly references only upstream Linux Foundation OpenBMC layers and paths', () => {
+    for (const repo of CORE_REPO_LIST) {
+      expect(repo.githubSlug.startsWith('openbmc/')).toBe(true);
+      expect(
+        repo.recipePath.startsWith('meta-phosphor/') || repo.recipePath.startsWith('meta-aspeed/'),
+        `${repo.id} recipePath must be upstream`,
+      ).toBe(true);
+    }
+    for (const lesson of LESSONS) {
+      for (const rec of lesson.upstreamRef.recipes) {
+        expect(
+          rec.recipePath.startsWith('meta-phosphor/') || rec.recipePath.startsWith('meta-aspeed/'),
+          `${lesson.id} recipe ${rec.recipePath} must be upstream`,
+        ).toBe(true);
+      }
+      if (lesson.upstreamRef.annotatedSnippet) {
+        const sp = lesson.upstreamRef.annotatedSnippet.sourcePath;
+        expect(
+          sp.startsWith('meta-phosphor/') || sp.startsWith('meta-aspeed/'),
+          `${lesson.id} snippet sourcePath ${sp} must be upstream`,
+        ).toBe(true);
+      }
+    }
     const serialized = JSON.stringify({ CHAPTERS, LESSONS, CORE_REPO_LIST }).toLowerCase();
-    for (const forbidden of ['vendor-example', 'board-example', 'downstream-example', 'meta-downstream-example']) {
-      expect(serialized).not.toContain(forbidden);
+    for (const localPath of ['/yocto/', '/home/']) {
+      expect(serialized).not.toContain(localPath);
     }
   });
 });

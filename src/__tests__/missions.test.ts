@@ -5,7 +5,7 @@ import { executeBmcShellCommand } from '../lib/bmcShell';
 import { createInitialVirtualBmcState, virtualBmcReducer } from '../lib/virtualBmc';
 import type { VirtualBmcState } from '../types/virtualBmc';
 
-const FORBIDDEN_PATTERN = /vendor-example|board-example|downstream-example|meta-downstream-example/i;
+const LOCAL_PATH_PATTERN = //yocto/|/home//i;
 
 function runCliSequence(initial: VirtualBmcState, cmds: string[]): VirtualBmcState {
   let state = initial;
@@ -34,9 +34,9 @@ describe('OpenBMC 101 Debug Missions', () => {
     }
   });
 
-  it('contains zero forbidden downstream or vendor strings', () => {
+  it('contains zero local filesystem or non-upstream reference strings', () => {
     const serialized = JSON.stringify(DEBUG_MISSIONS);
-    expect(FORBIDDEN_PATTERN.test(serialized)).toBe(false);
+    expect(LOCAL_PATH_PATTERN.test(serialized)).toBe(false);
   });
 
   it('solves all 8 missions end-to-end via executeBmcShellCommand', () => {

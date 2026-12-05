@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
 const isSingleFile = process.env.SINGLE_FILE === 'true';
+const basePath = process.env.VITE_BASE_PATH ?? '/';
 
 /**
  * In single-file builds, vite-plugin-singlefile inlines JS during generateBundle (enforce: 'post').
@@ -39,6 +40,7 @@ function singleFileCspHashPlugin(): Plugin {
 }
 
 export default defineConfig({
+  base: isSingleFile ? './' : basePath,
   plugins: isSingleFile ? [react(), viteSingleFile(), singleFileCspHashPlugin()] : [react()],
   server: {
     host: '127.0.0.1',
